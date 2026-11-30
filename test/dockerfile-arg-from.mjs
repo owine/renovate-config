@@ -175,10 +175,13 @@ if (argDeps.length !== IMAGES.length || litDeps.length !== IMAGES.length) {
   else ok(name);
 }
 
-// No other manager may also claim an image ARG line: two deps rewriting one
-// line would race. node.json's `ARG PNPM_VERSION` manager must take only its
-// own line; docker.json's npm-install manager and the yarn one take nothing.
-const dockerfileCustomManagers = ['docker.json', 'node.json'].flatMap((f) =>
+// Only the intended managers may claim an image ARG line. node.json's
+// `ARG PNPM_VERSION` manager takes only its own line; docker.json's npm-install
+// manager and the yarn one take nothing. alpine.json's `alpine line` manager
+// claims each digest-pinned `-alpineX.Y` ARG by design: its dep owns the
+// suffix while the dockerfile dep owns the app version, on separate branches
+// (test/alpine-line.mjs covers that pair). A floating `-alpine` ARG is not its.
+const dockerfileCustomManagers = ['docker.json', 'node.json', 'alpine.json'].flatMap((f) =>
   (preset(f).customManagers ?? [])
     .filter((m) => matchRegexOrGlobList('Dockerfile', m.managerFilePatterns))
     .map((m) => ({ ...m, from: f })),
@@ -194,10 +197,10 @@ const customDeps = dockerfileCustomManagers.flatMap(
 );
 {
   checks++;
-  const name = 'extraction: no Dockerfile customManager claims an image ARG line (only `ARG PNPM_VERSION` → pnpm)';
+  const name = 'extraction: only the intended customManagers claim ARG lines (`ARG PNPM_VERSION` → pnpm, `-alpineX.Y@digest` → alpine line)';
   const got = customDeps.map((d) => `${d.depName ?? d.depNameTemplate}@${d.currentValue} ${d.datasource}`);
-  const want = ['pnpm@11.0.0 npm'];
-  if (dockerfileCustomManagers.length < 3) fail(name, `found only ${dockerfileCustomManagers.length} Dockerfile customManagers; expected the npm-install, pnpm and yarn ones`);
+  const want = ['pnpm@11.0.0 npm', 'postgres (alpine line)@18.1-alpine3.22 docker', 'redis (alpine line)@8.2.3-alpine3.22 docker'];
+  if (dockerfileCustomManagers.length < 4) fail(name, `found only ${dockerfileCustomManagers.length} Dockerfile customManagers; expected the npm-install, pnpm, yarn and alpine line ones`);
   else if (JSON.stringify(got) !== JSON.stringify(want)) fail(name, `got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
   else ok(name);
 }
@@ -251,7 +254,7 @@ const expectations = (hasAlpine) => [
   // default.json's LTS-aware rule names the bare spelling only.
   { dep: 'node', updateType: 'minor', versioning: 'node', why: "default.json's node versioning rule" },
   // alpine.json's base-image minor gate.
-  { dep: 'alpine', updateType: 'minor', groupName: hasAlpine ? 'alpine base image' : 'dockerfile bases', automerge: !hasAlpine, needsReview: hasAlpine, why: hasAlpine ? 'alpine.json gates the alpine base minor' : 'no gate without :alpine' },
+  { dep: 'alpine', updateType: 'minor', groupName: hasAlpine ? 'alpine line' : 'dockerfile bases', automerge: !hasAlpine, needsReview: hasAlpine, why: hasAlpine ? 'alpine.json gates the alpine base minor' : 'no gate without :alpine' },
   { dep: 'alpine', updateType: 'patch', groupName: 'dockerfile bases', automerge: true, needsReview: false, why: 'an alpine patch stays on the line' },
   { dep: 'alpine', updateType: 'digest', groupName: 'dockerfile bases', automerge: true, needsReview: false, why: 'a digest refresh rides dockerfile bases' },
   // Service images: dockerfile bases, majors reviewed.

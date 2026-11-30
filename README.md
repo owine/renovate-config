@@ -814,21 +814,26 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   `${NODE_IMAGE}`. One ARG used by several `FROM`s yields one identical dep per
   `FROM`. They share a branch, and the bump rewrites the ARG line once.
 
-- **Dual-version tags freeze their second version.** Many official images tag
-  `<app version>-<os><os version>`: `postgres:18.1-alpine3.22`,
-  `redis:8.2.3-alpine3.22`, `nginx:…-alpine3.24`, `ruby`/`php`/`golang` on
-  `-alpine3.Y`, `mysql:…-oraclelinux9`, `mariadb:…-ubi10`, Windows
-  `-ltsc2022`, and the Debian/Ubuntu codenames (`-trixie`, `-noble`) on
-  node, redis, mongo, httpd, memcached, rust, python and eclipse-temurin.
-  Docker versioning treats everything after the first `-` as a compatibility
-  key that must match exactly, so Renovate moves only the first version.
-  `postgres:18.1-alpine3.22` reaches `18.4-alpine3.22` and stops there, though
-  `18.7-alpine3.24` exists. Once upstream stops publishing for that OS line,
-  updates simply stop, with no warning. Holding the image in an ARG changes
-  none of this. A floating suffix (`-alpine`, or none) keeps updating, but the
-  OS line then moves with the image. That is why `alpine.json` gates
-  `node:*-alpine` bumps rather than pinning `node:X-alpine3.Y` (see the node
-  gate above). Where you do pin the OS line, move it by hand.
+- **Dual-version tags freeze their second version, except digest-pinned
+  `-alpineX.Y`.** Many official images tag `<app version>-<os><os version>`:
+  `postgres:18.1-alpine3.22`, `redis:8.2.3-alpine3.22`, `nginx:…-alpine3.24`,
+  `ruby`/`php`/`golang` on `-alpine3.Y`, `mysql:…-oraclelinux9`,
+  `mariadb:…-ubi10`, Windows `-ltsc2022`, and the Debian/Ubuntu codenames
+  (`-trixie`, `-noble`) on node, redis, mongo, httpd, memcached, rust, python
+  and eclipse-temurin. Docker versioning treats everything after the first `-`
+  as a compatibility key that must match exactly, so the dockerfile manager
+  moves only the first version: `postgres:18.1-alpine3.22` reaches
+  `18.4-alpine3.22` and stops there, though `18.7-alpine3.24` exists.
+  - **In a `:alpine` repo, a digest-pinned `-alpineX.Y` tag is covered:**
+    `alpine.json`'s line dep moves the suffix in a reviewed `alpine line` PR
+    (see "Alpine line moves" above). That works in a global ARG too.
+  - **Everything else still freezes silently** once upstream stops publishing
+    for that OS line: codenames, `-ubiN`, `-oraclelinuxN`, `-ltscYYYY`, a
+    variant after the line (`-alpine3.24-perl`), a tag without a digest, and
+    any repo that doesn't extend `:alpine`. Holding the image in an ARG changes
+    none of this. A floating suffix (`-alpine`, `-slim`, or none) keeps
+    updating, but the OS line then moves with a digest refresh, unreviewed.
+    Where you pin one of these, move it by hand.
 
 - **A `python runtime` PR regenerates `uv.lock` itself. Don't push to it.**
   `uv.lock` carries its own `requires-python`, so an exact `requires-python =
