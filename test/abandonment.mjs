@@ -103,6 +103,24 @@ const verdict = async (config, dep) => {
   return { threshold: res.abandonmentThreshold, isAbandoned: out.isAbandoned === true };
 };
 
+// The baseline: what default.json alone (config:best-practices) gives a
+// non-apk dep. Compared against rather than hardcoded, so an upstream change
+// to abandonments:recommended's value moves the baseline instead of failing
+// as a config regression. With no baseline at all, nothing below measures
+// anything: a binding failure, not a behavior one.
+const BASELINE = (await verdict(await chainConfig(['default.json']), dockerDep('ghcr.io/home-assistant/base'))).threshold;
+if (!BASELINE) {
+  console.error(
+    `\ndefault.json alone resolves no abandonmentThreshold for a docker dep (got\n` +
+      `${JSON.stringify(BASELINE)}) in the Renovate release at ${DIST}. config:best-practices\n` +
+      `no longer extends abandonments:recommended, or that preset moved. With no\n` +
+      `threshold to switch off, this test cannot tell alpine.json's opt-out from no\n` +
+      `check at all. Re-check the preset chain and re-run.\n`,
+  );
+  process.exit(2);
+}
+console.log(`  baseline: default.json gives non-apk deps abandonmentThreshold ${JSON.stringify(BASELINE)}`);
+
 const consumers = {
   // owine/ha-hetrixtools-agent, where the dashboard showed the four apk pins.
   'ha-hetrixtools-agent': ['default.json', 'automerge.json', 'docker.json', 'alpine.json', 'home-assistant.json'],
@@ -114,15 +132,16 @@ const consumers = {
 for (const [consumer, files] of Object.entries(consumers)) {
   const config = await chainConfig(files);
 
-  // Control first: without the fleet's 1-year threshold the apk assertions
-  // below would pass for the wrong reason.
+  // Control: the chain must leave every non-apk dep on the baseline. Exact
+  // equality, not just "still flagged": a preset that lowered the threshold
+  // (say to 6 months) would still flag this fixture and pass unnoticed.
   {
     checks++;
-    const name = `${consumer}: a docker dep with no release since ${STALE.slice(0, 10)} is still flagged abandoned`;
+    const name = `${consumer}: a docker dep keeps the baseline threshold and is still flagged abandoned`;
     const v = await verdict(config, dockerDep('ghcr.io/home-assistant/base'));
-    if (!v.isAbandoned)
-      fail(name, `got abandonmentThreshold=${JSON.stringify(v.threshold)}, isAbandoned=false. Either config:best-practices no longer\nextends abandonments:recommended (then the apk checks below prove nothing), or a preset\nnow switches the check off beyond apk, which alpine.json must not do`);
-    else ok(`${name} (threshold ${JSON.stringify(v.threshold)})`);
+    if (v.threshold !== BASELINE || !v.isAbandoned)
+      fail(name, `got abandonmentThreshold=${JSON.stringify(v.threshold)}, isAbandoned=${v.isAbandoned}; expected ${JSON.stringify(BASELINE)} and true.\nA preset in this chain changes the abandonment threshold beyond apk, which\nalpine.json (and every other preset) must not do`);
+    else ok(`${name} (${JSON.stringify(v.threshold)})`);
   }
 
   for (const pkg of ['grep', 'lm-sensors', 'nvme-cli', 'smartmontools']) {

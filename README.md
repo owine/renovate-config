@@ -88,8 +88,9 @@ with the runtime by major number, stays split, so the fix can't be moved into
 way: it resolves two consumer chains, runs the pre-lookup package-rule pass
 and then Renovate's own `calculateAbandonment` on four apk pins last built more
 than a year ago (the ones ha-hetrixtools-agent's dashboard flagged). None may
-be flagged. A docker dep of the same age must still be flagged, so the fleet's
-1-year threshold provably still applies everywhere else.
+be flagged. A docker dep of the same age must still be flagged, with exactly
+the threshold `default.json` alone resolves (`1 year` today), so no preset can
+lower, raise or drop it for other datasources unnoticed.
 
 `test/release-drafter.mjs` closes the loop on the consumer side: it checks that
 the shared `release-drafter.yml` shows every commit type the presets release
