@@ -48,6 +48,15 @@ jobs:
       - name: Test go runtime behavior
         run: node test/go-runtime.mjs
 
+      # A Dockerfile base image held in a global ARG (`ARG NODE_IMAGE=…` +
+      # `FROM ${NODE_IMAGE}`) needs no preset rule: the extractor resolves it
+      # to the same dep as a literal FROM. Asserts that every image (node,
+      # alpine, postgres, mariadb, redis) gets the literal twin's exact rule
+      # outcome through each consumer chain, that auto-replace rewrites only
+      # the ARG line, and that the README's unsupported shapes still are.
+      - name: Test Dockerfile ARG-in-FROM behavior
+        run: node test/dockerfile-arg-from.mjs
+
       # A branch takes ONE commit type and `ci`/`chore` outrank `deps`, so a
       # group that mixes them silently drops releases (unifi-protect-mcp
       # #284). Asserts the CI and dev groups mirror the rules that assign
