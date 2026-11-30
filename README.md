@@ -35,7 +35,7 @@ Only extend the ecosystem presets a repo actually uses. Extend `:mcp` *after* `:
 | `go.json` | Go (gomod). A `go toolchain` group binding the `golang` Docker image to go.mod's `go` and `toolchain` directives and setup-go's `go-version:` input, so CI and the image never build with different Go. Forces **`rangeStrategy: bump` on the `go` directive**: under the fleet's `pin` it never moves. Go **minors** (`1.27` → `1.28`) are reviewed like majors; patches automerge. Tracks **indirect** modules (Renovate skips them by default, and that's where the CVEs land), groups `golang.org/x/*` as `golang-x`, and runs `gomodTidy` + `gomodUpdateImportPaths` on every gomod update. Extend after `:automerge`, before `:docker`. See Consumer notes. |
 | `docker.json` | Dockerfile base bundling, GH Actions setup/artifact/docker families, runtime-major flags. The `dockerfile bases` group **excludes the language-runtime images** (`node`/`pnpm`/`python`/`golang`, both bare and `docker.io/library/…` spellings) so they stay with their own runtime groups — see Consumer notes. |
 | `mcp.json` | MCP server repos, i.e. **npm-published libraries**: isolate `@modelcontextprotocol/sdk` for manual review (no automerge); leave every `engines` range alone so library consumers keep a broad one; and commit **dev-only** updates (`devDependencies`, `packageManager`, `.nvmrc`) as `chore:`, so they stop cutting no-op patch releases. Non-major `devDependencies` get their own `all non-major dev dependencies` PR (automerge inherited from `automerge.json`), keeping `chore:` off the `deps:` bundle. Runtime `dependencies` and security fixes still release. See Commit types. Extend after `node.json`. |
-| `alpine.json` | Alpine updates. apk pins (**built-in `apk` datasource**, extracted from `RUN apk add` by the dockerfile manager since Renovate 44.96.0): one `alpine packages` group, 0-day soak, runs any time, **automerges every non-major bump (patch/pin/digest/minor) together**, and forces `rangeStrategy: replace` (without it every drifted pin goes silently dark). Gates **`node:*-alpine` image bumps** (minor/patch) to manual review. Also gates **alpine base-image (`docker`) minor bumps** to manual review (the base-image patch line automerges). Carved out of `automerge.json`'s bundle **and** of `docker.json`'s `dockerfile bases` group — extend after both. **Requires a consumer-side `registryUrls`** naming the Alpine release line (see Consumer notes). |
+| `alpine.json` | Alpine updates. apk pins (**built-in `apk` datasource**, extracted from `RUN apk add` by the dockerfile manager since Renovate 44.96.0): one `alpine packages` group, 0-day soak, runs any time, **automerges every non-major bump (patch/pin/digest/minor) together**, forces `rangeStrategy: replace` (without it every drifted pin goes silently dark), and switches off the **abandonment check** for apk (`abandonmentThreshold: null`: a stable Alpine line rebuilds only for security fixes, so a year without a build is normal). Gates **`node:*-alpine` image bumps** (minor/patch) to manual review. Also gates **alpine base-image (`docker`) minor bumps** to manual review (the base-image patch line automerges). Carved out of `automerge.json`'s bundle **and** of `docker.json`'s `dockerfile bases` group — extend after both. **Requires a consumer-side `registryUrls`** naming the Alpine release line (see Consumer notes). |
 | `home-assistant.json` | Home Assistant add-on repos. Pins the HA base image (`ghcr.io/home-assistant/base`) to a versioned tag + digest and gates its **minor bumps** to manual review (the tag *is* the Alpine line, so a bump means hand-editing the `branch=vX.Y` in the consumer's apk `registryUrls`); digest rebuilds automerge. Adds CalVer versioning for the `home-assistant/builder` action. Extend after `:automerge`/`:docker` (and `:alpine` if used). |
 
 ## Tests
@@ -83,6 +83,13 @@ through Renovate's own `flattenUpdates` and asserts one branch per coupled
 group. It also asserts that `toolchain-versions`, which pairs `@types/node`
 with the runtime by major number, stays split, so the fix can't be moved into
 `default.json`.
+
+`test/abandonment.mjs` checks `alpine.json`'s abandonment opt-out the same
+way: it resolves two consumer chains, runs the pre-lookup package-rule pass
+and then Renovate's own `calculateAbandonment` on four apk pins last built more
+than a year ago (the ones ha-hetrixtools-agent's dashboard flagged). None may
+be flagged. A docker dep of the same age must still be flagged, so the fleet's
+1-year threshold provably still applies everywhere else.
 
 `test/release-drafter.mjs` closes the loop on the consumer side: it checks that
 the shared `release-drafter.yml` shows every commit type the presets release
@@ -826,6 +833,20 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   *is* the Alpine release line, so a bump forces the `branch=vX.Y` hand-edit in
   the consumer's apk `registryUrls`. It also gives the `home-assistant/builder` action
   CalVer (`YYYY.MM.PATCH`) versioning. Extend it late, after `:docker`.
+
+- **apk pins are never flagged abandoned.** `default.json` extends
+  `config:best-practices`, which extends `abandonments:recommended`: every
+  package with no release in a year lands in the dashboard's *Abandoned
+  Dependencies* section. The apk datasource dates releases by the consumer's
+  one pinned branch, and a stable branch rebuilds a package only for a
+  security fix, so maintained packages trip it routinely (ha-hetrixtools-agent
+  #8: grep, lm-sensors, nvme-cli, smartmontools on v3.24). `alpine.json` sets
+  `abandonmentThreshold: null` for `matchDatasources: ["apk"]` only. `null`
+  replaces the inherited `1 year` (it is what Renovate's own preset writes
+  for `@types/*`). The rule must not carry `matchUpdateTypes`: abandonment is
+  decided in the pre-lookup pass, before any update type exists. Moving to a
+  newer Alpine line is a separate signal (the base-image review gates and
+  `apk-arch-rerun.yml`). Vulnerability alerts are untouched.
 
 - **Major apk bumps fall through to `default.json`.** `alpine.json`'s apk group
   matches only `patch`/`pin`/`digest`/`minor` (all automerged together), so a major

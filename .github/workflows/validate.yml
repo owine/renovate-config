@@ -84,6 +84,13 @@ jobs:
       - name: Test apk arch-lag rerun
         run: node test/apk-arch-rerun.mjs
 
+      # alpine.json switches config:best-practices' 1-year abandonment check
+      # off for apk (a stable Alpine line only rebuilds for security fixes).
+      # Asserts the null survives each consumer chain into the real
+      # calculateAbandonment, and that docker deps are still flagged.
+      - name: Test apk abandonment opt-out
+        run: node test/abandonment.mjs
+
       - name: Validate Renovate presets
         run: |
           renovate-config-validator --strict \
