@@ -1,0 +1,6 @@
+# INVARIANT: an ARG default with a tag but no digest is still tracked, and
+# default.json's pinDigests turns it into a pinDigest that appends
+# `@sha256:...` to the ARG line itself, changing exactly one line.
+ARG NODE_IMAGE=node:26.12.1-alpine
+FROM ${NODE_IMAGE} AS node-toolchain
+RUN corepack enable

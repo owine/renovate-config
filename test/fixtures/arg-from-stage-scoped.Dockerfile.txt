@@ -1,0 +1,9 @@
+# UNSUPPORTED (documented in README): an ARG declared AFTER the first FROM is
+# stage-scoped, and Docker expands it to nothing in a later FROM ("base name
+# (${NODE_IMAGE}) should not be blank"). Renovate's extractor does not model
+# ARG scope, so it still tracks the dep with no warning. This fixture pins
+# that disagreement: if Renovate ever starts rejecting it, revisit README.
+# Digests are synthetic.
+FROM alpine:3.23.2@sha256:3333333333333333333333333333333333333333333333333333333333333333 AS fetch
+ARG NODE_IMAGE=node:26.12.1-alpine@sha256:1111111111111111111111111111111111111111111111111111111111111111
+FROM ${NODE_IMAGE} AS node-toolchain

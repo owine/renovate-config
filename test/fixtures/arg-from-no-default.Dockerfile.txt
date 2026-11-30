@@ -1,0 +1,8 @@
+# UNSUPPORTED (documented in README): an ARG with no default, or an empty one,
+# gives Renovate nothing to track. Both deps must come back skipped
+# (contains-variable / invalid-value), never as a tracked image. Docker also
+# refuses to build either unless --build-arg supplies the value.
+ARG NODE_IMAGE
+FROM ${NODE_IMAGE} AS node-toolchain
+ARG BASE_IMAGE=
+FROM ${BASE_IMAGE} AS runtime

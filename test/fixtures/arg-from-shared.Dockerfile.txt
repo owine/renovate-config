@@ -1,0 +1,8 @@
+# INVARIANT: one global ARG used by two FROMs yields two deps with the same
+# identity and the same replaceString (the ARG line). Applying both upgrades
+# in turn, as the branch worker does, changes exactly ONE line: the second
+# finds its replaceString already rewritten and is a no-op. Digest is synthetic.
+ARG NODE_IMAGE=node:26.12.1-alpine@sha256:1111111111111111111111111111111111111111111111111111111111111111
+FROM ${NODE_IMAGE} AS build
+RUN corepack enable
+FROM ${NODE_IMAGE} AS runtime
