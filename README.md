@@ -35,7 +35,7 @@ Only extend the ecosystem presets a repo actually uses. Extend `:mcp` *after* `:
 | `go.json` | Go (gomod). A `go toolchain` group binding the `golang` Docker image to go.mod's `go` and `toolchain` directives and setup-go's `go-version:` input, so CI and the image never build with different Go. Forces **`rangeStrategy: bump` on the `go` directive**: under the fleet's `pin` it never moves. Go **minors** (`1.27` → `1.28`) are reviewed like majors; patches automerge. Tracks **indirect** modules (Renovate skips them by default, and that's where the CVEs land), groups `golang.org/x/*` as `golang-x`, and runs `gomodTidy` + `gomodUpdateImportPaths` on every gomod update. Extend after `:automerge`, before `:docker`. See Consumer notes. |
 | `docker.json` | Dockerfile base bundling, GH Actions setup/artifact/docker families, runtime-major flags. The `dockerfile bases` group **excludes the language-runtime images** (`node`/`pnpm`/`python`/`golang`, both bare and `docker.io/library/…` spellings) so they stay with their own runtime groups — see Consumer notes. |
 | `mcp.json` | MCP server repos, i.e. **npm-published libraries**: isolate `@modelcontextprotocol/sdk` for manual review (no automerge); leave every `engines` range alone so library consumers keep a broad one; and commit **dev-only** updates (`devDependencies`, `packageManager`, `.nvmrc`) as `chore:`, so they stop cutting no-op patch releases. Non-major `devDependencies` get their own `all non-major dev dependencies` PR (automerge inherited from `automerge.json`), keeping `chore:` off the `deps:` bundle. Runtime `dependencies` and security fixes still release. See Commit types. Extend after `node.json`. |
-| `alpine.json` | Alpine updates. apk pins (**built-in `apk` datasource**, extracted from `RUN apk add` by the dockerfile manager since Renovate 44.96.0): one `alpine packages` group, 0-day soak, runs any time, **automerges every non-major bump (patch/pin/digest/minor) together**, forces `rangeStrategy: replace` (without it every drifted pin goes silently dark), and switches off the **abandonment check** for apk (`abandonmentThreshold: null`: a stable Alpine line rebuilds only for security fixes, so a year without a build is normal). Gates **`node:*-alpine` image bumps** (minor/patch) to manual review. Also gates **alpine base-image (`docker`) minor bumps** to manual review (the base-image patch line automerges). Carved out of `automerge.json`'s bundle **and** of `docker.json`'s `dockerfile bases` group — extend after both. **Requires a consumer-side `registryUrls`** naming the Alpine release line (see Consumer notes). |
+| `alpine.json` | Alpine updates. apk pins (**built-in `apk` datasource**, extracted from `RUN apk add` by the dockerfile manager since Renovate 44.96.0): one `alpine packages` group, 0-day soak, runs any time, **automerges every non-major bump (patch/pin/digest/minor) together**, forces `rangeStrategy: replace` (without it every drifted pin goes silently dark), and switches off the **abandonment check** for apk (`abandonmentThreshold: null`: a stable Alpine line rebuilds only for security fixes, so a year without a build is normal). Gates **`node:*-alpine` image bumps** (minor/patch) to manual review. **Alpine line moves** come as one manually reviewed `alpine line` PR: `alpine:X.Y` minor bumps plus a customManager that gives every digest-pinned `image:X.Y.Z-alpineA.B@sha256:…` tag a second dep owning its suffix, which docker versioning never moves (the base-image patch line automerges). Carved out of `automerge.json`'s bundle **and** of `docker.json`'s `dockerfile bases` group — extend after both. **Requires a consumer-side `registryUrls`** naming the Alpine release line (see Consumer notes). |
 | `home-assistant.json` | Home Assistant add-on repos. Pins the HA base image (`ghcr.io/home-assistant/base`) to a versioned tag + digest and gates its **minor bumps** to manual review (the tag *is* the Alpine line, so a bump means hand-editing the `branch=vX.Y` in the consumer's apk `registryUrls`); digest rebuilds automerge. Adds CalVer versioning for the `home-assistant/builder` action. Extend after `:automerge`/`:docker` (and `:alpine` if used). |
 
 ## Tests
@@ -91,6 +91,21 @@ than a year ago (the ones ha-hetrixtools-agent's dashboard flagged). None may
 be flagged. A docker dep of the same age must still be flagged, with exactly
 the threshold `default.json` alone resolves (`1 year` today), so no preset can
 lower, raise or drop it for other datasources unnoticed.
+
+`test/alpine-line.mjs` covers `alpine.json`'s `alpine line`. It extracts the
+customManager's deps from a fixture (one per digest-pinned `-alpineA.B` tag, in
+a `FROM` or global `ARG`, whole tag as value, nothing from floating, digest-less
+or commented-out lines) and checks the manager's file patterns mirror the
+built-in dockerfile manager's. It replays Renovate's lookup steps in order
+(versionCompatibility split, `filterVersions`, the compatibility filter,
+buckets, internal checks, `classifyRelease`) over real Docker Hub tag lists:
+node moves only its line, postgres and redis move diagonally within their
+major, and a same-line step is left to the native dep. It checks the group,
+gate and soak filter through every `:alpine` consumer chain, built-ins
+included (`workarounds:nodeDockerVersioning` would re-freeze node's suffix),
+that a soaking member can't drop off the branch, that a consumer's local
+name-keyed group needs the re-assertion, and that `doAutoReplace` rewrites
+tag and digest on one line.
 
 `test/release-drafter.mjs` closes the loop on the consumer side: it checks that
 the shared `release-drafter.yml` shows every commit type the presets release
@@ -648,12 +663,60 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   pnpm bumps stop automerging** in any repo extending `:alpine`. The gate is
   unconditional for `:alpine` consumers, even ones whose Alpine line comes from
   an `alpine:` base instead. `digest`/`pinDigest` are excluded: a same-tag
-  rebuild can still re-point the floating alias, an accepted gap — pinning
-  `node:X-alpine3.24` was rejected because Renovate can't couple the Node
-  version and the Alpine suffix, so the line would freeze with nothing ever
-  signalling the move. This is the **third** place `node` is named across these
+  rebuild can still re-point a **floating** `-alpine` alias at a new line, an
+  accepted gap. An explicit suffix (`node:X-alpine3.24@sha256:…`) closes it and
+  is now the recommended form: the line then moves only in a reviewed
+  `alpine line` PR (next note). It used to be rejected because docker
+  versioning alone freezes the suffix. This is the **third** place `node` is named across these
   presets (with `node.json`'s `toolchain-versions` and `docker.json`'s
   `dockerfile bases` negation list) — keep the three in sync.
+
+- **Alpine line moves come as one reviewed `alpine line` PR.** A digest-pinned
+  tag that names its line (`node:26.13.1-alpine3.24@sha256:…`,
+  `postgres:19.0-alpine3.24@sha256:…`) never moves that line under docker
+  versioning, which treats everything after the first `-` as a fixed
+  compatibility key. Once upstream stops publishing for the line, the image
+  silently stops updating. `alpine.json` therefore adds a customManager that
+  gives each such tag a **second dep on the same line**. The native dep keeps
+  moving the app version within the line; the line dep moves the line:
+
+  | Image | Line dep proposes | Why |
+  | --- | --- | --- |
+  | `node` | same node version, newer line (`26.13.1-alpine3.23` → `26.13.1-alpine3.24`) | a node version change must ride `toolchain-versions` with `.nvmrc`/`engines`; node republishes every release on each current line |
+  | anything else | newest line within the app major, app minor/patch included (`redis:8.4.8-alpine3.22` → `8.12.0-alpine3.23`) | other upstreams don't backfill (redis 8.4.x exists only on 3.22, 8.6+ only on 3.23), so a line-only move would deadlock |
+
+  The line dep's value is the **whole tag**, so the digest lookup resolves the
+  real `…-alpine3.24` tag and the image stays digest-pinned. Line deps share the
+  `alpine line` group with `alpine:X.Y` minor bumps (formerly `alpine base
+  image`), so the runtime base and every suffixed image cross in **one** PR,
+  never automerged. `internalChecksFilter: none` stops the soak from opening it
+  half-moved; `renovate/stability-days` still holds it until every member has
+  soaked. Same-line, digest and pinDigest steps stay with the native dep.
+
+  On that PR the consumer still does by hand what Renovate can't: bump
+  `branch=` in the apk `registryUrls` and `alpine-branch` in
+  `apk-arch-rerun.yml`, and move the apk pins to the new line. Renovate can't
+  do the pins here: it reads `registryUrls` from the base branch, so it looks
+  them up on the old line until this PR merges. Expect the build to fail until
+  the pins are moved.
+
+  To adopt, write the line into the tag and keep the digest:
+  `FROM node:26.13.1-alpine3.24@sha256:…` (same digest as `26.13.1-alpine`).
+  A global `ARG NAME=image:tag@digest` works too. Not tracked: floating
+  `-alpine`, a tag without a digest, a variant after the line
+  (`-alpine3.24-perl`), a `FROM` split across lines, and Debian/Ubuntu
+  codenames (`-trixie`, `-noble`). Two ordering rules:
+  - **Extend `:alpine` last.** `matchPackageNames` matches `packageName`, which
+    a line dep shares with its image, so a preset extended after `:alpine`
+    that names the image (`:node` after `:alpine`) takes it into its own group.
+  - **A consumer that groups an image by name re-asserts the group last.** Its
+    own `packageRules` run after every preset, so house-manager's local
+    `postgres` group captures the postgres line dep (measured: the crossing
+    opened on `renovate/postgres`). End `packageRules` with
+    `{ "matchDepTypes": ["alpine-line"], "groupName": "alpine line" }`.
+
+  `test/alpine-line.mjs` covers the extraction, the lookup for each image
+  shape, the group through every consumer chain, the soak and the rewrite.
 
 - **Preset ordering is load-bearing.** Compose as: `default` → `automerge` →
   ecosystem presets → `mcp` (after `node`) → `alpine` / `home-assistant` (after
