@@ -1,0 +1,9 @@
+# UNSUPPORTED (documented in README): a version-only ARG spliced into a tag.
+# Renovate extracts the substituted reference (image, colon, version, suffix),
+# but that string appears on no line of the file, so auto-replace finds
+# nothing to rewrite: the update shows on the dashboard and the branch commits
+# no change. (Were the substituted string to appear elsewhere, e.g. quoted in
+# a comment, auto-replace would rewrite THAT and fail its own check with
+# update-failure.) Keep the WHOLE reference, image:tag@digest, in one ARG.
+ARG NODE_VERSION=26.12.1
+FROM node:${NODE_VERSION}-alpine AS node-toolchain

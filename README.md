@@ -71,6 +71,19 @@ review), plus indirect modules, `golang-x` and `postUpdateOptions`.
 `commit-types.mjs` checks that no group mixes a hidden type (`ci:`, `chore:`)
 with `deps:` (see Commit types & release notes below).
 
+`test/dockerfile-arg-from.mjs` covers a Dockerfile base image held in a global
+`ARG` and used as `FROM ${VAR}` (see Consumer notes). No preset rule exists for
+it, because the dockerfile extractor resolves it to the same dep as a literal
+`FROM`. The test pins that down. Each fixture image (`node` in both spellings,
+`alpine`, `postgres`, `mariadb`, `redis`) has a literal twin, and every update
+type must resolve to the twin's exact config through three consumer chains.
+On top of that it asserts the rules by name: `toolchain-versions` with
+`.nvmrc`/`engines`/`ARG PNPM_VERSION`, both `:alpine` gates, node versioning
+and `pinDigests`. It drives `doAutoReplace` to check that only the ARG line
+changes, including a pinDigest on a tag-only ARG and one ARG shared by two
+`FROM`s. It also checks that the shapes listed as unsupported still behave
+the way the README says.
+
 `test/group-majors.mjs` checks the branch a group's **majors** land on, which
 the group's name alone doesn't decide. `default.json` sets `separateMultipleMajor`
 fleet-wide, so Renovate puts each update's own new major number in a grouped
@@ -743,6 +756,84 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   all and splits exactly as before. Entries are plain strings, glob-matched with
   `.` and `/` literal, so `python-slim`, `my.registry/python`, `nodered/node-red`,
   and `docker.io/library/postgres` all still group as `dockerfile bases`.
+
+- **A base image in a global `ARG` works with no preset rule.** Renovate's
+  `dockerfile` manager substitutes the ARG's default into the `FROM`:
+
+  ```dockerfile
+  ARG NODE_IMAGE=node:26.13.1-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5
+  FROM ${NODE_IMAGE} AS node-toolchain
+  ```
+
+  This extracts as depName `node` with the tag and digest, exactly as
+  `FROM node:26.13.1-alpine@sha256:…` would, so every name-keyed rule applies
+  unchanged. The image lands in `toolchain-versions` with `.nvmrc`, `engines` and
+  `ARG PNPM_VERSION`, stays out of `dockerfile bases`, gets node versioning, and
+  is held by the `:alpine` review gate. `alpine`, `postgres`, `mariadb`, `redis`
+  and other service images behave the same way. The ARG line is the dep's
+  `replaceString`, so a bump, a digest refresh or a first `pinDigest` rewrites
+  that one line. `test/dockerfile-arg-from.mjs` proves all of this, and a dry
+  run against the published presets proposed identical updates and branches for
+  the ARG and literal forms of all five images.
+
+  To adopt it:
+  - **Declare the ARG before the first `FROM`, with a default carrying tag and
+    digest.** A tag-only default is tracked too, and the first run appends the
+    digest to the ARG line.
+  - **Never pass that ARG as a `--build-arg` (or `build-args:`) in CI.** The
+    build would then use an image Renovate doesn't track, while the PR shows the
+    default being bumped and tested.
+  - **Write the bare official name** (`node:`, `postgres:`), not
+    `docker.io/library/…`. Either spelling groups correctly, but two rules name
+    only one: `default.json`'s LTS-aware node versioning matches only `node`,
+    and `docker.json`'s `breaking` label for majors matches only
+    `docker.io/library/postgres`. A literal `FROM` has the same gaps.
+  - **Keep literal any `FROM` that CI parses as text.** Such tooling sees
+    `${NODE_IMAGE}`, not the image. doc-scanner's `ci.yml` "Compute apk closure
+    cache key" step reads the last `FROM`'s second field
+    (`awk '/^FROM /{img=$2} …'`) and runs `apk add --simulate` in it, so its
+    runtime `FROM alpine:…` must stay literal. This repo's `apk-arch-rerun.yml`
+    reads only `apk add` pins, never `FROM`, so it is unaffected.
+
+  Unsupported (each one is pinned by a fixture):
+  - **An ARG with no default, or an empty one** (`ARG NODE_IMAGE`,
+    `ARG NODE_IMAGE=`). Renovate skips the dep (`contains-variable` /
+    `invalid-value`) and tracks nothing.
+  - **An ARG declared after the first `FROM`.** It is stage-scoped, and Docker
+    expands it to nothing in a later `FROM`: `base name (${NODE_IMAGE}) should
+    not be blank`. Renovate doesn't model ARG scope, so it still tracks the dep
+    and nothing warns.
+  - **A version spliced into a tag** (`ARG NODE_VERSION=26.12.1` +
+    `FROM node:${NODE_VERSION}-alpine`). Renovate extracts `node:26.12.1-alpine`,
+    but that string is on no line of the file. The update shows on the
+    dashboard and the branch commits nothing (or fails with `update-failure` if
+    the string happens to appear elsewhere, e.g. in a comment). Keep the whole
+    `image:tag@digest` in one ARG.
+
+  Also tested and fine: `FROM $NODE_IMAGE` without braces behaves the same as
+  `${NODE_IMAGE}`. One ARG used by several `FROM`s yields one identical dep per
+  `FROM`. They share a branch, and the bump rewrites the ARG line once.
+
+- **Dual-version tags freeze their second version, except digest-pinned
+  `-alpineX.Y`.** Many official images tag `<app version>-<os><os version>`:
+  `postgres:18.1-alpine3.22`, `redis:8.2.3-alpine3.22`, `nginx:…-alpine3.24`,
+  `ruby`/`php`/`golang` on `-alpine3.Y`, `mysql:…-oraclelinux9`,
+  `mariadb:…-ubi10`, Windows `-ltsc2022`, and the Debian/Ubuntu codenames
+  (`-trixie`, `-noble`) on node, redis, mongo, httpd, memcached, rust, python
+  and eclipse-temurin. Docker versioning treats everything after the first `-`
+  as a compatibility key that must match exactly, so the dockerfile manager
+  moves only the first version: `postgres:18.1-alpine3.22` reaches
+  `18.4-alpine3.22` and stops there, though `18.7-alpine3.24` exists.
+  - **In a `:alpine` repo, a digest-pinned `-alpineX.Y` tag is covered:**
+    `alpine.json`'s line dep moves the suffix in a reviewed `alpine line` PR
+    (see "Alpine line moves" above). That works in a global ARG too.
+  - **Everything else still freezes silently** once upstream stops publishing
+    for that OS line: codenames, `-ubiN`, `-oraclelinuxN`, `-ltscYYYY`, a
+    variant after the line (`-alpine3.24-perl`), a tag without a digest, and
+    any repo that doesn't extend `:alpine`. Holding the image in an ARG changes
+    none of this. A floating suffix (`-alpine`, `-slim`, or none) keeps
+    updating, but the OS line then moves with a digest refresh, unreviewed.
+    Where you pin one of these, move it by hand.
 
 - **A `python runtime` PR regenerates `uv.lock` itself. Don't push to it.**
   `uv.lock` carries its own `requires-python`, so an exact `requires-python =

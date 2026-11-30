@@ -1,0 +1,5 @@
+# INVARIANT: `FROM $VAR` without braces resolves exactly like `FROM ${VAR}`,
+# and auto-replace still rewrites only the ARG line. Digest is synthetic.
+ARG NODE_IMAGE=node:26.12.1-alpine@sha256:1111111111111111111111111111111111111111111111111111111111111111
+FROM $NODE_IMAGE AS node-toolchain
+RUN corepack enable
