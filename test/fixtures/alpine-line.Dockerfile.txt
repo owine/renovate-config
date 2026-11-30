@@ -1,0 +1,22 @@
+# INVARIANT (alpine.json, `alpine line` customManager): every digest-pinned
+# image:X.Y[.Z]-alpineA.B reference in a FROM (with or without --platform) or
+# a global ARG gets exactly ONE line dep, whose value is the WHOLE tag, so its
+# digest lookup resolves a real tag. Everything in the second block must yield
+# nothing. Digests are synthetic.
+ARG NODE_IMAGE=node:26.12.1-alpine3.23@sha256:1111111111111111111111111111111111111111111111111111111111111111
+FROM ${NODE_IMAGE} AS from-arg
+FROM node:26.13.1-alpine3.24@sha256:2222222222222222222222222222222222222222222222222222222222222222 AS base
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24@sha256:3333333333333333333333333333333333333333333333333333333333333333 AS build
+FROM postgres:19.0-alpine3.24@sha256:4444444444444444444444444444444444444444444444444444444444444444 AS pgclient
+FROM docker.io/library/redis:8.4.8-alpine3.22@sha256:5555555555555555555555555555555555555555555555555555555555555555 AS cache
+
+# Not tracked: a commented-out FROM (the anchor), a floating -alpine line, no
+# digest, a variant after the line, a plain alpine base (alpine.json's base
+# rule owns it), a major-only app version, and the HA base whose tag IS the line.
+# FROM node:26.13.1-alpine3.24@sha256:6666666666666666666666666666666666666666666666666666666666666666 AS commented-out
+FROM node:26.13.1-alpine@sha256:7777777777777777777777777777777777777777777777777777777777777777 AS floating
+FROM postgres:19.0-alpine3.24 AS no-digest
+FROM nginx:1.31.10-alpine3.24-perl@sha256:8888888888888888888888888888888888888888888888888888888888888888 AS variant
+FROM node:26-alpine3.24@sha256:9999999999999999999999999999999999999999999999999999999999999999 AS major-only
+FROM alpine:3.24.4@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS runtime
+ARG BUILD_FROM=ghcr.io/home-assistant/base:3.24@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

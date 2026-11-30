@@ -91,6 +91,15 @@ jobs:
       - name: Test apk abandonment opt-out
         run: node test/abandonment.mjs
 
+      # Docker versioning never moves a tag's `-alpine3.24`, so alpine.json
+      # gives each digest-pinned suffixed tag a second dep owning the line.
+      # Asserts its extraction (whole tag, so the digest resolves), the
+      # versioning that moves only the line (node) or the line plus app
+      # minor (the rest), one reviewed `alpine line` branch with the
+      # alpine:X.Y minor that the soak cannot split, and the one-line rewrite.
+      - name: Test Alpine line tracking
+        run: node test/alpine-line.mjs
+
       - name: Validate Renovate presets
         run: |
           renovate-config-validator --strict \
