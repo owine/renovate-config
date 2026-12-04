@@ -13,14 +13,18 @@
 # For each open renovate[bot] PR whose latest `workflow` run failed, and whose
 # failed-job log contains `unable to select packages`, this reads the
 # `apk add` pins from the PR head's Dockerfile and checks each one against the
-# APKINDEX of every architecture × component. All present: `gh run rerun
+# APKINDEX of every architecture × component, on the Alpine branch that same
+# Dockerfile names (`FROM alpine:X.Y[.Z]`, or the HA base image's `:X.Y` tag;
+# in a FROM or a global ARG). Reading the line at each PR head is what makes
+# an `alpine line` PR check its pins against the NEW line. All present: `gh run rerun
 # --failed`. Otherwise it logs which pin is missing where and leaves the run
 # alone. Any other failure is left alone. Only the indexes are fetched, and
 # only their APKINDEX member is read, as text; nothing from them is run or
 # written to disk.
 #
 # Exit 1 only for a caller problem (a bad input, an index that can't be
-# fetched), so a misconfigured caller goes red instead of silently doing
+# fetched, a default-branch Dockerfile that names no single Alpine line with
+# no `alpine-branch` to stand in), so a misconfigured caller goes red instead of silently doing
 # nothing. Every per-PR outcome exits 0.
 #
 # The caller stub is in README (Consumer notes, apk architecture lag). The
@@ -43,9 +47,12 @@ on:
         type: string
         default: x86_64 aarch64
       alpine-branch:
-        description: Alpine release branch, as in the consumer's apk registryUrls (e.g. v3.24).
+        description: >-
+          Deprecated override (e.g. v3.24). Leave it out: the branch is read from
+          the Dockerfile at each PR head. When set, it wins, and the run warns if
+          it disagrees with the default branch's Dockerfile.
         type: string
-        required: true
+        default: ""
       components:
         description: Alpine repository components, space- or comma-separated.
         type: string
@@ -96,7 +103,7 @@ jobs:
           [[ $WORKFLOW =~ ^[A-Za-z0-9_.-]+\.ya?ml$ ]] || die "workflow must be a file name like ci.yml (got '$WORKFLOW')"
           [[ $DOCKERFILE =~ ^[A-Za-z0-9_./-]+$ && $DOCKERFILE != *..* && $DOCKERFILE != /* ]] \
             || die "dockerfile must be a repo-relative path (got '$DOCKERFILE')"
-          [[ $ALPINE_BRANCH =~ ^(v[0-9]+\.[0-9]+|edge)$ ]] || die "alpine-branch must look like v3.24 (got '$ALPINE_BRANCH')"
+          [[ -z $ALPINE_BRANCH || $ALPINE_BRANCH =~ ^(v[0-9]+\.[0-9]+|edge)$ ]] || die "alpine-branch must look like v3.24 (got '$ALPINE_BRANCH')"
           [[ $MAX_ATTEMPTS =~ ^[1-9][0-9]*$ ]] || die "max-attempts must be a positive integer (got '$MAX_ATTEMPTS')"
           arches=$(tr ',' ' ' <<<"$ARCHES" | xargs)
           components=$(tr ',' ' ' <<<"$COMPONENTS" | xargs)
@@ -106,16 +113,17 @@ jobs:
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
 
-          # <work>/<arch>.pkgs: one `name=version` line per package in every
-          # component. Fetched once, and only when some PR needs it.
-          loaded=
+          # <work>/<branch>.<arch>.pkgs: one `name=version` line per package in
+          # every component. Fetched once per branch, and only when some PR
+          # needs it.
+          loaded=" "
           load_indexes() {
-            [[ -n $loaded ]] && return
-            local arch comp url
+            local br=$1 arch comp url
+            [[ $loaded == *" $br "* ]] && return
             for arch in $arches; do
-              : >"$work/$arch.pkgs"
+              : >"$work/$br.$arch.pkgs"
               for comp in $components; do
-                url="$ALPINE_MIRROR/$ALPINE_BRANCH/$comp/$arch/APKINDEX.tar.gz"
+                url="$ALPINE_MIRROR/$br/$comp/$arch/APKINDEX.tar.gz"
                 curl -fsSL --retry 3 --max-time 120 -o "$work/index.tar.gz" "$url" || die "could not fetch $url"
                 # Only the APKINDEX member, to stdout. The archive is two
                 # concatenated tars (signature, then index), which tar reads
@@ -128,11 +136,45 @@ jobs:
                   /^V:/ { v = substr($0, 3) }
                   /^\r?$/ { if (p != "" && v != "") print p "=" v; p = v = "" }
                   END { if (p != "" && v != "") print p "=" v }
-                ' "$work/APKINDEX" >>"$work/$arch.pkgs"
+                ' "$work/APKINDEX" >>"$work/$br.$arch.pkgs"
               done
             done
-            loaded=1
+            loaded+="$br "
           }
+
+          # The Alpine branches a Dockerfile names, one `vX.Y` per line:
+          # `alpine:X.Y[.Z]` (optionally docker.io/[library/]) or the HA base
+          # image `ghcr.io/home-assistant/base:X.Y`, whose tag is the Alpine
+          # line, in a FROM or a global `ARG NAME=` default. A commented-out
+          # FROM doesn't match (the `#` comes first), and neither does a tag
+          # that only carries a suffix (`node:…-alpine3.24`): the runtime base
+          # is the line the apk pins resolve against.
+          lines_of() {
+            { grep -ioE '^[[:space:]]*(from([[:space:]]+--platform=[^[:space:]]+)?[[:space:]]+|arg[[:space:]]+[a-z_][a-z0-9_]*="?)((docker\.io/)?(library/)?alpine|ghcr\.io/home-assistant/base):[0-9]+\.[0-9]+' "$1" || true; } \
+              | { grep -oE '[0-9]+\.[0-9]+$' || true; } | sed 's/^/v/' | sort -u
+          }
+          hint="expected FROM alpine:X.Y[.Z] or ghcr.io/home-assistant/base:X.Y, in a FROM or a global ARG"
+
+          # Checked every tick, against the default branch, so a caller whose
+          # Dockerfile names no line goes red now, not on the first PR that
+          # needs a rerun.
+          default_lines=
+          if gh api "repos/$GH_REPO/contents/$DOCKERFILE" -H 'Accept: application/vnd.github.raw' >"$work/Dockerfile.default" 2>/dev/null; then
+            default_lines=$(lines_of "$work/Dockerfile.default")
+          elif [[ -z $ALPINE_BRANCH ]]; then
+            die "could not read $DOCKERFILE on the default branch to find the Alpine line; check the dockerfile input"
+          fi
+          if [[ -z $ALPINE_BRANCH ]]; then
+            [[ -n $default_lines ]] || die "$DOCKERFILE names no Alpine line on the default branch ($hint), and no alpine-branch is set"
+            [[ $default_lines != *$'\n'* ]] || die "$DOCKERFILE names several Alpine lines on the default branch (${default_lines//$'\n'/ }); align them, or set alpine-branch"
+            echo "Alpine line on the default branch: $default_lines. Each PR is checked against the line its own $DOCKERFILE names."
+          elif [[ -z $default_lines || $default_lines == *$'\n'* ]]; then
+            echo "::warning::alpine-branch $ALPINE_BRANCH is used for every PR: $DOCKERFILE names no single Alpine line to read instead ($hint)."
+          elif [[ $default_lines != "$ALPINE_BRANCH" ]]; then
+            echo "::warning::alpine-branch $ALPINE_BRANCH disagrees with $DOCKERFILE on the default branch ($default_lines). The input wins; drop it to follow the Dockerfile."
+          else
+            echo "::notice::alpine-branch is deprecated: $DOCKERFILE already names $default_lines. Drop the input."
+          fi
 
           # Every exact `name=version` argument of an `apk add`, read the way
           # Docker reads the file: comment lines drop out even inside a `\`
@@ -208,12 +250,20 @@ jobs:
               echo "::warning::#$pr: no exact apk add pins found in $DOCKERFILE; not rerunning blind."; continue
             fi
             echo "#$pr: pins: ${pins//$'\n'/ }"
-            load_indexes
+            if [[ -n $ALPINE_BRANCH ]]; then
+              branch=$ALPINE_BRANCH
+            else
+              branch=$(lines_of "$work/Dockerfile")
+              if [[ -z $branch || $branch == *$'\n'* ]]; then
+                echo "::warning::#$pr: $DOCKERFILE at ${sha:0:7} names ${branch:+several Alpine lines (${branch//$'\n'/ })}${branch:-no Alpine line}; not rerunning blind."; continue
+              fi
+            fi
+            load_indexes "$branch"
             missing=0
             for pin in $pins; do
               for arch in $arches; do
-                if ! grep -qxF "$pin" "$work/$arch.pkgs"; then
-                  note "#$pr: $pin is not on $arch yet ($ALPINE_BRANCH: $components)."
+                if ! grep -qxF "$pin" "$work/$branch.$arch.pkgs"; then
+                  note "#$pr: $pin is not on $arch yet ($branch: $components)."
                   missing=$((missing + 1))
                 fi
               done

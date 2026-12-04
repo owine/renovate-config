@@ -159,7 +159,9 @@ built the way Alpine builds them (a truncated signature tar, then the index
 tar, each gzipped and concatenated). It checks that only an apk-index failure
 below `max-attempts` is rerun, that a pin missing on any architecture blocks
 the rerun and is named, that the Dockerfile's pins are read the way Docker
-reads them, and that bad inputs exit 1 before any call is made. It also pins
+reads them, that the Alpine line is read from each PR head's Dockerfile (and a
+default branch naming none, or two, exits 1), and that bad inputs exit 1
+before any call is made. It also pins
 the job's three permissions and that no step uses an action.
 
 Exit codes: `0` pass, `1` a behavior regression, `2` the Renovate dist moved
@@ -656,8 +658,7 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
       uses: owine/renovate-config/.github/workflows/apk-arch-rerun.yml@main
       with:
         workflow: ci.yml          # the workflow that builds the image on PRs
-        dockerfile: Dockerfile
-        alpine-branch: v3.24      # same as branch= in the apk registryUrls
+        dockerfile: Dockerfile    # the Alpine line is read from it, per PR head
         # arches: x86_64 aarch64  (default; Alpine's names, not Docker's)
         # components: main community  (default)
         # dry-run: true           (log only; use it for the first dispatch)
@@ -673,11 +674,20 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   | nut-cgi | `build.yml` | `Dockerfile` |
 
   The caller follows `@main` like every preset here, so a merge to this
-  workflow is live in all six on their next tick. `alpine-branch` is a second
-  place the Alpine line is written: bump it together with the `registryUrls`
-  `branch=`. A stale one fails safe, because pins then show up as missing and
-  nothing is rerun. The job exits 1 only for a caller problem (a bad input, an
-  index it can't fetch), so a misconfigured caller shows red instead of
+  workflow is live in all six on their next tick. The Alpine branch whose
+  indexes it checks is read from the Dockerfile at each PR head:
+  `FROM alpine:X.Y[.Z]`, or the HA base image `ghcr.io/home-assistant/base:X.Y`
+  (its tag is the line), in a `FROM` or a global `ARG` default. So nothing
+  needs bumping when the line moves, and an `alpine line` PR is checked
+  against the new line: before its hand edit, the old-line pins show as
+  missing there and it isn't rerun pointlessly. Every tick also reads the line
+  from the default branch and exits 1 if it finds none, or two different ones.
+  `alpine-branch` is a deprecated override: it used to be a required second
+  copy of the line that failed silently when stale (pins looked missing, so
+  nothing was ever rerun). When set it still wins, with a warning if it
+  disagrees with the Dockerfile. Drop it from callers. The job exits 1 only for
+  a caller problem (a bad input, an index it can't fetch, no single Alpine
+  line in the Dockerfile), so a misconfigured caller shows red instead of
   quietly doing nothing. A pin in a build stage that runs on only one
   platform is still checked on every architecture. That is conservative: the
   worst case is waiting one more tick.
@@ -744,8 +754,9 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   apply. So Alpine 3.25.0 sat in Pending Status Checks, off the branch.)
 
   On that PR the consumer still does by hand what Renovate can't: bump
-  `branch=` in the apk `registryUrls` and `alpine-branch` in
-  `apk-arch-rerun.yml`, and move the apk pins to the new line. Renovate can't
+  `branch=` in the apk `registryUrls` and move the apk pins to the new line.
+  (`apk-arch-rerun.yml` reads the line from the Dockerfile; a caller still
+  passing `alpine-branch` should drop it.) Renovate can't
   do the pins here: it reads `registryUrls` from the base branch, so it looks
   them up on the old line until this PR merges. Expect the build to fail until
   the pins are moved.
@@ -870,7 +881,8 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
     cache key" step reads the last `FROM`'s second field
     (`awk '/^FROM /{img=$2} …'`) and runs `apk add --simulate` in it, so its
     runtime `FROM alpine:…` must stay literal. This repo's `apk-arch-rerun.yml`
-    reads only `apk add` pins, never `FROM`, so it is unaffected.
+    reads the Alpine line from a literal `FROM alpine:…` or from a global `ARG`
+    default, so either form works for it.
 
   Unsupported (each one is pinned by a fixture):
   - **An ARG with no default, or an empty one** (`ARG NODE_IMAGE`,
