@@ -828,7 +828,11 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
     its `updates`. Read the run's "HTTP statistics": no `hub.docker.com`
     among its hosts means the Hub tag list (fetched from
     `hub.docker.com/v2/repositories/<repo>/tags`, cache namespace
-    `datasource-docker-hub-tags`) came from the package cache. Registry
+    `datasource-docker-hub-tags`) came from the package cache. The converse
+    doesn't hold: that entry lists hosts only (the per-URL breakdown is
+    trace-level, absent from Mend's debug log), so a `hub.docker.com` host may
+    be another image's fetch; then use the local `--dry-run=lookup` above.
+    Registry
     `/v2/<repo>/tags/list` requests appear only for other registries, or as
     the fallback when the Hub API fails. Also read "Package cache statistics"
     and the global config's `cacheTtlOverride`.
