@@ -390,6 +390,7 @@ for (const [why, from, line] of [
   ['a stage ARG after the first FROM, which is not a base', 'ARG V=1\nFROM alpine:3.25.0\nARG OLD=alpine:3.24.4', 'v3.25'],
   ['an ARG-built tag, ${NAME} form', 'ARG ALPINE_VERSION=3.25\nFROM alpine:${ALPINE_VERSION}', 'v3.25'],
   ['an ARG-built tag, $NAME form, through a second ARG', 'ARG V="3.25.0"\nARG IMG=docker.io/library/alpine:$V\nFROM $IMG AS runtime', 'v3.25'],
+  ['a FROM continued over a blank line', 'FROM --platform=$TARGETPLATFORM \\\n\n  alpine:3.25.0', 'v3.25'],
   ['an -alpineX.Y suffix tag when nothing names the line outright', 'FROM node:26.14.0-alpine3.25@sha256:' + 'd'.repeat(64) + ' AS app', 'v3.25'],
 ]) {
   const r = run({ ...linePr('c1', onLine(from, 'curl=8.24.0-r0')), defaultDockerfile: onLine(from) });
@@ -406,6 +407,10 @@ for (const [why, from, line] of [
     r.code === 0 && !r.reruns.length && r.out.split('\n').includes('::warning::#201: Dockerfile at c3 names several Alpine lines (v3.24 v3.25); not rerunning blind.'),
     show(r),
   );
+}
+{
+  const r = run(linePr('c5', 'FROM alpine:3.25.0\nRUN apk add --no-cache \\\n\n    curl=8.24.0-r0\n'));
+  check('a blank line inside an apk add continuation keeps the pins after it', r.code === 0 && r.out.includes('#201: pins: curl=8.24.0-r0') && same(r.reruns, ['9201 --failed']), show(r));
 }
 {
   const r = run(linePr('c4', onLine('FROM golang:1.27.4-alpine3.24 AS build\nFROM node:26.14.0-alpine3.25')));

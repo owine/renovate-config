@@ -197,6 +197,8 @@ jobs:
               }
               BEGIN { q = "[\"\047]" }
               /^[ \t]*#/ { next }
+              # Docker skips blank lines inside a continuation too.
+              buf != "" && /^[ \t\r]*$/ { next }
               {
                 line = $0
                 sub(/\r$/, "", line)
@@ -260,6 +262,8 @@ jobs:
                 buf = ""
               }
               /^[ \t]*#/ { next }
+              # Docker skips blank lines inside a continuation too.
+              buf != "" && /^[ \t\r]*$/ { next }
               {
                 line = $0
                 sub(/\r$/, "", line)
