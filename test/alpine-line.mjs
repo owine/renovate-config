@@ -282,8 +282,9 @@ for (const [repo, files] of Object.entries(consumers)) {
   else ok(name);
 }
 {
-  // A consumer's own packageRules run after every preset. house-manager groups
-  // `postgres` by name, which also captures the postgres line dep: the README
+  // A consumer's own packageRules run after every preset. house-manager grouped
+  // `postgres` by name (until #776 dropped its postgres stage), which also
+  // captured the postgres line dep: the README
   // tells such a consumer to re-assert the group last. Measured on the real
   // house-manager config: without it the postgres line move opened on
   // renovate/postgres, apart from node's and the runtime base's.
