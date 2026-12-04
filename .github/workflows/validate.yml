@@ -109,6 +109,15 @@ jobs:
       - name: Test Alpine line tracking
         run: node test/alpine-line.mjs
 
+      # toolchain-versions, python runtime and go toolchain open before their
+      # soak ends (internalChecksFilter none), so only renovate/stability-days
+      # holds the merge, and GitHub-native auto-merge ignores it (trip-tracker
+      # #343, doc-scanner #418). Asserts those groups are merged by Renovate,
+      # that the soak cannot split them, and that no internalChecksFilter sits
+      # on a matchUpdateTypes rule, where lookup never reads it.
+      - name: Test runtime-group merge gates
+        run: node test/merge-gates.mjs
+
       - name: Validate Renovate presets
         run: |
           renovate-config-validator --strict \

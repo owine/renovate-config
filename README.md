@@ -118,7 +118,24 @@ gate and soak filter through every `:alpine` consumer chain, built-ins
 included (`workarounds:nodeDockerVersioning` would re-freeze node's suffix),
 that a soaking member can't drop off the branch, that a consumer's local
 name-keyed group needs the re-assertion, and that `doAutoReplace` rewrites
-tag and digest on one line.
+tag and digest on one line. The soak replay runs the lookup filter on the
+config as it stands **before** update-type rules apply, as Renovate does. The
+first version ran it on the typed config, so it passed while the live
+`alpine:3.25.0` bump was being held back.
+
+`test/merge-gates.mjs` covers who merges the groups that open before their soak
+ends (`toolchain-versions`, `python runtime`, `go toolchain`). It starts from
+Renovate's own option defaults, so GitHub-native auto-merge is really on unless
+a rule turns it off. It asserts two invariants over every preset rule: no
+`internalChecksFilter` on a `matchUpdateTypes` rule, where it is inert, and no
+`internalChecksFilter: none` without `platformAutomerge: false` (or
+`automerge: false`). Through real consumer chains, every member of each group
+must skip the soak filter at lookup (pnpm excepted) and carry
+`platformAutomerge: false`. With each member put first in turn, the generated
+branch must never arm GitHub auto-merge. A control group must still arm it.
+Finally it replays Node 26.14.0's real timeline (the image pushed a day after
+the release) and expects one branch and a pending `stability-days` until all
+members have soaked.
 
 `test/release-drafter.mjs` closes the loop on the consumer side: it checks that
 the shared `release-drafter.yml` shows every commit type the presets release
@@ -702,9 +719,14 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   real `…-alpine3.24` tag and the image stays digest-pinned. Line deps share the
   `alpine line` group with `alpine:X.Y` minor bumps (formerly `alpine base
   image`), so the runtime base and every suffixed image cross in **one** PR,
-  never automerged. `internalChecksFilter: none` stops the soak from opening it
-  half-moved; `renovate/stability-days` still holds it until every member has
-  soaked. Same-line, digest and pinDigest steps stay with the native dep.
+  never automerged. The soak can't open it half-moved: the line deps set
+  `internalChecksFilter: none`, and the `alpine:X.Y` minor is exempt from the
+  soak (`minimumReleaseAge: "0 days"`; the PR's review gates it, as for apk).
+  `renovate/stability-days` still stays pending until the line tags have soaked.
+  Same-line, digest and pinDigest steps stay with the native dep.
+  (The minor first carried `internalChecksFilter: none` too. That is inert on a
+  `matchUpdateTypes` rule, because lookup reads it before update-type rules
+  apply. So Alpine 3.25.0 sat in Pending Status Checks, off the branch.)
 
   On that PR the consumer still does by hand what Renovate can't: bump
   `branch=` in the apk `registryUrls` and `alpine-branch` in
@@ -756,6 +778,30 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   all and splits exactly as before. Entries are plain strings, glob-matched with
   `.` and `/` literal, so `python-slim`, `my.registry/python`, `nodered/node-red`,
   and `docker.io/library/postgres` all still group as `dockerfile bases`.
+
+- **Renovate, not GitHub, merges the runtime groups.** `toolchain-versions`,
+  `python runtime` and `go toolchain` set `internalChecksFilter: none`, so the
+  soak can't split them. Under the default `strict`, a member still soaking is
+  dropped from a branch whose other members are ready. Node 26.14.0's images
+  were pushed a day after its release, so `.nvmrc`/`engines` merged alone
+  (house-manager #766, youth-activity-scheduler #770). doc-scanner #418 failed
+  `ERR_PNPM_UNSUPPORTED_ENGINE` for 30 hours. Under `none` the PR opens early,
+  and only `renovate/stability-days` holds the merge. GitHub-native auto-merge
+  (`platformAutomerge`, on by default) ignores that status: it waits only for
+  **required** checks, and no consumer requires it. trip-tracker #343 merged
+  Python 3.15.2 two days into its 3-day soak. Renovate also arms GitHub
+  auto-merge once, when the PR opens, and never disarms it. doc-scanner #418
+  opened automergeable, the node image joined it a day later with
+  `needs-review`, and GitHub merged it 2 minutes after that. So these three
+  groups set `platformAutomerge: false`: Renovate merges them itself, deciding
+  `automerge` again and reading every status on each run. The cost is that they
+  land on Renovate's next run after CI passes, not the instant CI does. Every
+  other group keeps the native merge. In `toolchain-versions`, `none` covers
+  only Node's members. pnpm stays `strict`: it ships every 1-3 days, so under
+  `none` each release would restart the branch's soak, and under `strict` it
+  takes its newest soaked release instead. Remaining gap: an image pushed more
+  than 3 days after its release still splits. `test/merge-gates.mjs` guards all
+  of this.
 
 - **A base image in a global `ARG` works with no preset rule.** Renovate's
   `dockerfile` manager substitutes the ARG's default into the `FROM`:
@@ -857,8 +903,10 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   pyproject only and failed docker-build (owine/trip-tracker #282, #316). The
   group therefore sets `internalChecksFilter: none` and exempts the `python`
   image from the soak. Both halves always land on one branch at one version, and
-  `renovate/stability-days` stays pending, blocking automerge, until the
-  CPython release is 3 days old (7 for a major). Exempting the image alone
+  `renovate/stability-days` stays pending until the CPython release is 3 days
+  old (7 for a major). That status blocks only **Renovate's** automerge, so the
+  group also sets `platformAutomerge: false` (see "Renovate, not GitHub, merges
+  the runtime groups"). Exempting the image alone
   would only flip the split: a fresh release would open a Dockerfile-only PR.
   `test/python-runtime.mjs` runs both timelines through Renovate's real filter
   and branch builder.
@@ -908,7 +956,8 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   (`1.27.3-alpine` was dated 2026-11-06, 18 days after Go 1.27.3). So the group
   sets `internalChecksFilter: none` and exempts the Dockerfile image from the
   soak, and `renovate/stability-days` holds the merge until the Go release has
-  soaked. A Go **minor** gets a 7-day soak, `automerge: false` and
+  soaked, with `platformAutomerge: false` as for Python (see "Renovate, not GitHub,
+  merges the runtime groups"). A Go **minor** gets a 7-day soak, `automerge: false` and
   `breaking`/`needs-review`. The `go` line flips GODEBUG defaults, and an
   x.y.0 is usually followed by an x.y.1 within weeks. **While that minor PR
   waits, no patch PR opens**: `separateMinorPatch` is off fleet-wide, so the
