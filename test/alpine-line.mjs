@@ -356,9 +356,10 @@ for (const c of lookupCases) {
 // house-manager's crossing: the runtime alpine base, node and postgres, each
 // dated by its own image. Under the default strict filter whichever is still
 // soaking drops off the branch, and the PR then fails the consumer's line
-// tripwire. All three must stay, with stability-days pending until the line
-// deps soaked. The alpine:X.Y minor is exempt from the soak (the PR's review
-// gates it), so it never holds the branch back.
+// tripwire. All three must stay. No member is soaked (the PR's review gates
+// it; the consumer's hand-edit commit never carried stability-days anyway, so
+// a soak only ever showed on Renovate's own commit): stability-days is green
+// whatever the tags' ages.
 //
 // The lookup filter runs on the config BEFORE update-type rules apply:
 // filterInternalChecks reads `internalChecksFilter` from it and resolves only
@@ -386,9 +387,9 @@ const branchMembers = async (ages) => {
 };
 for (const t of [
   { why: 'every image soaked', ages: { alpine: 10, node: 10, postgres: 10 }, stability: 'green' },
-  { why: 'alpine soaked, node -alpine3.24 tag fresh', ages: { alpine: 10, node: 1, postgres: 10 }, stability: 'yellow' },
+  { why: 'alpine soaked, node -alpine3.24 tag fresh', ages: { alpine: 10, node: 1, postgres: 10 }, stability: 'green' },
   { why: 'alpine:X.Y fresh, line tags soaked (Alpine 3.25.0, 2026-12-04)', ages: { alpine: 1, node: 10, postgres: 10 }, stability: 'green' },
-  { why: 'every image fresh', ages: { alpine: 1, node: 1, postgres: 1 }, stability: 'yellow' },
+  { why: 'every image fresh', ages: { alpine: 1, node: 1, postgres: 1 }, stability: 'green' },
 ]) {
   checks++;
   const name = `soak: one branch carries the whole crossing — ${t.why}`;

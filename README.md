@@ -719,10 +719,12 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   real `…-alpine3.24` tag and the image stays digest-pinned. Line deps share the
   `alpine line` group with `alpine:X.Y` minor bumps (formerly `alpine base
   image`), so the runtime base and every suffixed image cross in **one** PR,
-  never automerged. The soak can't open it half-moved: the line deps set
-  `internalChecksFilter: none`, and the `alpine:X.Y` minor is exempt from the
-  soak (`minimumReleaseAge: "0 days"`; the PR's review gates it, as for apk).
-  `renovate/stability-days` still stays pending until the line tags have soaked.
+  never automerged. Neither member is soaked (`minimumReleaseAge: "0 days"`);
+  the PR's review gates it, as for apk. A soak never held a merge here anyway:
+  `renovate/stability-days` sits on Renovate's own commit, and the hand-edit
+  commit every line PR needs (below) carries no such status. The line deps
+  also keep `internalChecksFilter: none`, so a soak re-added later can't drop
+  one off the branch.
   Same-line, digest and pinDigest steps stay with the native dep.
   (The minor first carried `internalChecksFilter: none` too. That is inert on a
   `matchUpdateTypes` rule, because lookup reads it before update-type rules
