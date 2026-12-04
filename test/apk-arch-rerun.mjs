@@ -408,6 +408,14 @@ for (const [why, from, line] of [
     show(r),
   );
 }
+for (const [why, from] of [
+  ['a custom alpine tag', 'FROM alpine:3.25-custom'],
+  ['a variant after a suffix line', 'FROM node:26.14.0-alpine3.25-perl'],
+  ['a custom HA base tag', 'ARG BUILD_FROM=ghcr.io/home-assistant/base:3.25-dev\nFROM ${BUILD_FROM}'],
+]) {
+  const r = run(linePr('c6', onLine(from)));
+  check(`reads no line from ${why}, and leaves the PR alone`, r.code === 0 && !r.reruns.length && r.out.includes('names no Alpine line'), show(r));
+}
 {
   const r = run(linePr('c5', 'FROM alpine:3.25.0\nRUN apk add --no-cache \\\n\n    curl=8.24.0-r0\n'));
   check('a blank line inside an apk add continuation keeps the pins after it', r.code === 0 && r.out.includes('#201: pins: curl=8.24.0-r0') && same(r.reruns, ['9201 --failed']), show(r));
