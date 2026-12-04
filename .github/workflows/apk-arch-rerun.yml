@@ -48,9 +48,9 @@ on:
         default: x86_64 aarch64
       alpine-branch:
         description: >-
-          Deprecated override (e.g. v3.24). Leave it out: the branch is read from
-          the Dockerfile at each PR head. When set, it wins, and the run warns if
-          it disagrees with the default branch's Dockerfile.
+          Deprecated override (e.g. v3.24, edge). Leave it out: the branch is read
+          from the Dockerfile at each PR head. When set, it wins, and the run warns
+          if it disagrees with the default branch's Dockerfile.
         type: string
         default: ""
       components:
@@ -142,24 +142,68 @@ jobs:
             loaded+="$br "
           }
 
-          # The Alpine branches a Dockerfile names, one `vX.Y` per line:
-          # `alpine:X.Y[.Z]` (optionally docker.io/[library/]) or the HA base
-          # image `ghcr.io/home-assistant/base:X.Y`, whose tag is the Alpine
-          # line, in a FROM or a global `ARG NAME=` default. A commented-out
-          # FROM doesn't match (the `#` comes first), and neither does a tag
-          # that only carries a suffix (`node:…-alpine3.24`): the runtime base
-          # is the line the apk pins resolve against.
+          # The Alpine branches a Dockerfile names, one per line (`v3.25`, or
+          # `edge`), read per logical instruction the way Docker reads it:
+          # `\` continuations joined, comment lines dropped. An image counts
+          # in a FROM, or in a global ARG default (any ARG before the first
+          # FROM; either quote). `alpine:X.Y[.Z]` / `alpine:edge` (optionally
+          # docker.io/[library/]) and the HA base `ghcr.io/home-assistant/base:X.Y`,
+          # whose tag is the line, name it outright. Only when nothing does is
+          # a suffix tag's line used (`node:26.14.0-alpine3.25`), for a
+          # Dockerfile whose pins live in such a stage.
           lines_of() {
-            { grep -ioE '^[[:space:]]*(from([[:space:]]+--platform=[^[:space:]]+)?[[:space:]]+|arg[[:space:]]+[a-z_][a-z0-9_]*="?)((docker\.io/)?(library/)?alpine|ghcr\.io/home-assistant/base):[0-9]+\.[0-9]+' "$1" || true; } \
-              | { grep -oE '[0-9]+\.[0-9]+$' || true; } | sed 's/^/v/' | sort -u
+            awk '
+              function image(ref,   tag, at) {
+                at = index(ref, "@"); if (at) ref = substr(ref, 1, at - 1)
+                if (ref ~ /^(docker\.io\/)?(library\/)?alpine:/) {
+                  tag = substr(ref, index(ref, ":") + 1)
+                  if (tag == "edge") direct["edge"] = 1
+                  else if (match(tag, /^[0-9]+\.[0-9]+/)) direct["v" substr(tag, 1, RLENGTH)] = 1
+                } else if (ref ~ /^ghcr\.io\/home-assistant\/base:[0-9]+\.[0-9]+/) {
+                  tag = substr(ref, index(ref, ":") + 1)
+                  match(tag, /^[0-9]+\.[0-9]+/); direct["v" substr(tag, 1, RLENGTH)] = 1
+                } else if (match(ref, /:[^:\/]*-alpine[0-9]+\.[0-9]+/)) {
+                  tag = substr(ref, RSTART, RLENGTH); sub(/.*-alpine/, "", tag)
+                  suffix["v" tag] = 1
+                }
+              }
+              function instruction(line,   n, t, i, kw, v) {
+                n = split(line, t, /[ \t\r]+/)
+                i = 1; if (t[1] == "") i = 2
+                kw = tolower(t[i])
+                if (kw == "from") {
+                  seen = 1
+                  for (i++; i <= n; i++) if (t[i] != "" && t[i] !~ /^--/) { image(t[i]); break }
+                } else if (kw == "arg" && !seen) {
+                  for (i++; i <= n; i++) if (index(t[i], "=")) {
+                    v = substr(t[i], index(t[i], "=") + 1); gsub(q, "", v); image(v)
+                  }
+                }
+              }
+              BEGIN { q = "[\"\047]" }
+              /^[ \t]*#/ { next }
+              {
+                line = $0
+                sub(/\r$/, "", line)
+                if (sub(/\\[ \t]*$/, "", line)) { buf = buf line " "; next }
+                instruction(buf line); buf = ""
+              }
+              END {
+                if (buf != "") instruction(buf)
+                found = 0
+                for (k in direct) { print k; found = 1 }
+                if (!found) for (k in suffix) print k
+              }
+            ' "$1" | sort -u
           }
-          hint="expected FROM alpine:X.Y[.Z] or ghcr.io/home-assistant/base:X.Y, in a FROM or a global ARG"
+          hint="expected alpine:X.Y[.Z], alpine:edge or ghcr.io/home-assistant/base:X.Y (or an -alpineX.Y tag), in a FROM or a global ARG"
 
           # Checked every tick, against the default branch, so a caller whose
           # Dockerfile names no line goes red now, not on the first PR that
           # needs a rerun.
-          default_lines=
+          default_lines='' default_read=''
           if gh api "repos/$GH_REPO/contents/$DOCKERFILE" -H 'Accept: application/vnd.github.raw' >"$work/Dockerfile.default" 2>/dev/null; then
+            default_read=1
             default_lines=$(lines_of "$work/Dockerfile.default")
           elif [[ -z $ALPINE_BRANCH ]]; then
             die "could not read $DOCKERFILE on the default branch to find the Alpine line; check the dockerfile input"
@@ -168,6 +212,8 @@ jobs:
             [[ -n $default_lines ]] || die "$DOCKERFILE names no Alpine line on the default branch ($hint), and no alpine-branch is set"
             [[ $default_lines != *$'\n'* ]] || die "$DOCKERFILE names several Alpine lines on the default branch (${default_lines//$'\n'/ }); align them, or set alpine-branch"
             echo "Alpine line on the default branch: $default_lines. Each PR is checked against the line its own $DOCKERFILE names."
+          elif [[ -z $default_read ]]; then
+            echo "::warning::alpine-branch $ALPINE_BRANCH is used for every PR: could not read $DOCKERFILE on the default branch to compare (check the dockerfile input)."
           elif [[ -z $default_lines || $default_lines == *$'\n'* ]]; then
             echo "::warning::alpine-branch $ALPINE_BRANCH is used for every PR: $DOCKERFILE names no single Alpine line to read instead ($hint)."
           elif [[ $default_lines != "$ALPINE_BRANCH" ]]; then
@@ -255,7 +301,8 @@ jobs:
             else
               branch=$(lines_of "$work/Dockerfile")
               if [[ -z $branch || $branch == *$'\n'* ]]; then
-                echo "::warning::#$pr: $DOCKERFILE at ${sha:0:7} names ${branch:+several Alpine lines (${branch//$'\n'/ })}${branch:-no Alpine line}; not rerunning blind."; continue
+                if [[ -z $branch ]]; then what="no Alpine line"; else what="several Alpine lines (${branch//$'\n'/ })"; fi
+                echo "::warning::#$pr: $DOCKERFILE at ${sha:0:7} names $what; not rerunning blind."; continue
               fi
             fi
             load_indexes "$branch"

@@ -338,6 +338,7 @@ for (const [k, v] of [
 // human had to bump on every `alpine line` PR. Left stale it failed quietly:
 // pins looked missing, so nothing was ever rerun.
 // ---------------------------------------------------------------------------
+const EDGE = { edge_main_x86_64: { curl: '8.24.0-r0' }, edge_main_aarch64: { curl: '8.24.0-r0' }, edge_community_x86_64: {}, edge_community_aarch64: {} };
 const V325 = {
   'v3.25_main_x86_64': { curl: '8.24.0-r0' },
   'v3.25_main_aarch64': { curl: '8.24.0-r0' },
@@ -350,7 +351,7 @@ const linePr = (sha, dockerfile) => ({
   runs: { [sha]: '9201 completed failure 1' },
   logs: { 9201: APK_FAIL },
   dockerfiles: { [sha]: dockerfile },
-  indexes: { ...INDEXES, ...V325 },
+  indexes: { ...INDEXES, ...V325, ...EDGE },
 });
 {
   // Renovate's own commit on the line PR: the base moved, the pins didn't yet.
@@ -383,16 +384,33 @@ for (const [why, from, line] of [
   ['the HA base image in a global ARG', 'ARG BUILD_FROM=ghcr.io/home-assistant/base:3.25@sha256:' + 'b'.repeat(64) + '\nFROM ${BUILD_FROM}', 'v3.25'],
   ['a --platform build stage on a -alpine suffix tag beside the runtime FROM', 'FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.24 AS build\nFROM docker.io/library/alpine:3.25.0', 'v3.25'],
   ['a builder and a runtime stage on the same line', 'FROM alpine:3.25.0 AS builder\n# FROM alpine:3.23 (old)\nfrom alpine:3.25', 'v3.25'],
+  ['a single-quoted global ARG', "ARG BASE='alpine:3.25.0'\nFROM ${BASE}", 'v3.25'],
+  ['a FROM continued over lines, with a comment line inside', 'FROM --platform=$TARGETPLATFORM \\\n  # the runtime\n  alpine:3.25.0@sha256:' + 'c'.repeat(64), 'v3.25'],
+  ['alpine:edge', 'FROM alpine:edge', 'edge'],
+  ['a stage ARG after the first FROM, which is not a base', 'ARG V=1\nFROM alpine:3.25.0\nARG OLD=alpine:3.24.4', 'v3.25'],
+  ['an -alpineX.Y suffix tag when nothing names the line outright', 'FROM node:26.14.0-alpine3.25@sha256:' + 'd'.repeat(64) + ' AS app', 'v3.25'],
 ]) {
   const r = run({ ...linePr('c1', onLine(from, 'curl=8.24.0-r0')), defaultDockerfile: onLine(from) });
   check(`reads the line from ${why} (${line})`, r.code === 0 && same(r.reruns, ['9201 --failed']) && r.calls.includes(`/${line}/main/`), show(r));
 }
 {
-  const r = run(linePr('c2', onLine('FROM node:26.14.0-alpine3.25')));
+  const r = run(linePr('c2', onLine('FROM debian:trixie')));
   check('a PR head naming no line is left alone with a warning, and the sweep exits 0', r.code === 0 && !r.reruns.length && r.out.includes('::warning::#201: Dockerfile at c2 names no Alpine line'), show(r));
 }
+{
+  const r = run(linePr('c3', onLine('FROM alpine:3.24.4 AS a\nFROM alpine:3.25.0')));
+  check(
+    'a PR head naming two lines gets one intact warning line naming both, and no rerun',
+    r.code === 0 && !r.reruns.length && r.out.split('\n').includes('::warning::#201: Dockerfile at c3 names several Alpine lines (v3.24 v3.25); not rerunning blind.'),
+    show(r),
+  );
+}
+{
+  const r = run(linePr('c4', onLine('FROM golang:1.27.4-alpine3.24 AS build\nFROM node:26.14.0-alpine3.25')));
+  check('two different suffix lines and no plain one is ambiguous, not a guess', r.code === 0 && !r.reruns.length && r.out.includes('names several Alpine lines (v3.24 v3.25)'), show(r));
+}
 for (const [why, def, msg] of [
-  ['names no line', onLine('FROM node:26.14.0-alpine3.25'), 'names no Alpine line on the default branch'],
+  ['names no line', onLine('FROM debian:trixie'), 'names no Alpine line on the default branch'],
   ['names two lines', 'FROM alpine:3.24.4 AS a\nFROM alpine:3.25.0\n', 'names several Alpine lines on the default branch (v3.24 v3.25)'],
   ['is missing', null, 'could not read Dockerfile on the default branch'],
 ]) {
@@ -412,11 +430,19 @@ for (const [why, def, msg] of [
   );
 }
 {
+  const r = run({ ...ONE, defaultDockerfile: null }, { ALPINE_BRANCH: 'v3.24' });
+  check(
+    'alpine-branch with an unreadable default-branch Dockerfile says it could not read it',
+    r.code === 0 && same(r.reruns, ['9101 --failed']) && r.out.includes('could not read Dockerfile on the default branch to compare'),
+    show(r),
+  );
+}
+{
   const r = run(ONE, { ALPINE_BRANCH: 'v3.24' });
   check('alpine-branch matching the Dockerfile reruns as before and says the input is deprecated', r.code === 0 && same(r.reruns, ['9101 --failed']) && r.out.includes('::notice::alpine-branch is deprecated'), show(r));
 }
 {
-  const r = run({ ...ONE, defaultDockerfile: onLine('FROM node:26.14.0-alpine3.24') }, { ALPINE_BRANCH: 'v3.24' });
+  const r = run({ ...ONE, defaultDockerfile: onLine('FROM debian:trixie') }, { ALPINE_BRANCH: 'v3.24' });
   check('alpine-branch stands in when the Dockerfile names no line, with a warning', r.code === 0 && same(r.reruns, ['9101 --failed']) && r.out.includes('::warning::alpine-branch v3.24 is used for every PR'), show(r));
 }
 

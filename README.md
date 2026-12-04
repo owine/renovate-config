@@ -675,19 +675,26 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
 
   The caller follows `@main` like every preset here, so a merge to this
   workflow is live in all six on their next tick. The Alpine branch whose
-  indexes it checks is read from the Dockerfile at each PR head:
-  `FROM alpine:X.Y[.Z]`, or the HA base image `ghcr.io/home-assistant/base:X.Y`
-  (its tag is the line), in a `FROM` or a global `ARG` default. So nothing
-  needs bumping when the line moves, and an `alpine line` PR is checked
-  against the new line: before its hand edit, the old-line pins show as
-  missing there and it isn't rerun pointlessly. Every tick also reads the line
-  from the default branch and exits 1 if it finds none, or two different ones.
-  `alpine-branch` is a deprecated override: it used to be a required second
-  copy of the line that failed silently when stale (pins looked missing, so
-  nothing was ever rerun). When set it still wins, with a warning if it
-  disagrees with the Dockerfile. Drop it from callers. The job exits 1 only for
-  a caller problem (a bad input, an index it can't fetch, no single Alpine
-  line in the Dockerfile), so a misconfigured caller shows red instead of
+  indexes it checks is read from the Dockerfile at each PR head, per logical
+  instruction (`\` continuations joined, comment lines dropped), from a
+  `FROM` or a global `ARG` default (an `ARG` before the first `FROM`, either
+  quote). `alpine:X.Y[.Z]`, `alpine:edge` and the HA base image
+  `ghcr.io/home-assistant/base:X.Y` (its tag is the line) name it outright.
+  Only when none does is an `-alpineX.Y` suffix tag's line used
+  (`node:26.14.0-alpine3.25`), for a Dockerfile whose pins live in such a
+  stage. So nothing needs bumping when the line moves, and an `alpine line`
+  PR is checked against the new line: before its hand edit, the old-line pins
+  show as missing there and it isn't rerun pointlessly. A PR head naming no
+  line, or two, is left alone with a warning. With no `alpine-branch`, every
+  tick also reads the line from the default branch and exits 1 if it finds
+  none, or two different ones. `alpine-branch` is a deprecated override: it
+  used to be a required second copy of the line that failed silently when
+  stale (pins looked missing, so nothing was ever rerun). When set it wins
+  for every PR, and the default-branch check only warns (if the Dockerfile
+  disagrees, names no single line, or can't be read). Drop it from callers.
+  The job exits 1 only for a caller problem (a bad input, an index it can't
+  fetch, or, with no `alpine-branch`, no single Alpine line in the
+  default-branch Dockerfile), so a misconfigured caller shows red instead of
   quietly doing nothing. A pin in a build stage that runs on only one
   platform is still checked on every architecture. That is conservative: the
   worst case is waiting one more tick.
@@ -882,7 +889,7 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
     (`awk '/^FROM /{img=$2} …'`) and runs `apk add --simulate` in it, so its
     runtime `FROM alpine:…` must stay literal. This repo's `apk-arch-rerun.yml`
     reads the Alpine line from a literal `FROM alpine:…` or from a global `ARG`
-    default, so either form works for it.
+    default (one before the first `FROM`), so either form works for it.
 
   Unsupported (each one is pinned by a fixture):
   - **An ARG with no default, or an empty one** (`ARG NODE_IMAGE`,
