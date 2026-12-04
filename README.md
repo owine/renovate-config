@@ -655,6 +655,8 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
 
   jobs:
     rerun:
+      # Write @main; Renovate pins it to a digest (`@<sha> # main`) and keeps
+      # bumping it. Both PRs automerge.
       uses: owine/renovate-config/.github/workflows/apk-arch-rerun.yml@main
       with:
         workflow: ci.yml          # the workflow that builds the image on PRs
@@ -673,8 +675,16 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   | labelprint | `ci.yml` | `Dockerfile` |
   | nut-cgi | `build.yml` | `Dockerfile` |
 
-  The caller follows `@main` like every preset here, so a merge to this
-  workflow is live in all six on their next tick. The Alpine branch whose
+  Unlike the presets, the caller is **digest-pinned**. `default.json`'s
+  `pinDigests` covers every `github-actions` dep, reusable-workflow refs
+  (depType `workflow`) included, so Renovate turns `@main` into
+  `@<sha> # main` on the automerged `pins` branch. It then bumps the digest
+  on the automerged `all non-major ci dependencies` branch whenever `main`
+  moves. Closing the pin PR is no opt-out (it automerges first). A merge to
+  this workflow therefore reaches each consumer when its digest bump lands,
+  not on the next tick, and the six can sit on different digests for a while.
+  Keep changes compatible with the inputs callers still pass: `alpine-branch`
+  stays accepted for that reason. The Alpine branch whose
   indexes it checks is read from the Dockerfile at each PR head, per logical
   instruction (`\` continuations joined, comment lines dropped), from a
   `FROM` or a global `ARG` default (an `ARG` before the first `FROM`, either
