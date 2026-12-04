@@ -776,16 +776,44 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   `matchUpdateTypes` rule, because lookup reads it before update-type rules
   apply. So Alpine 3.25.0 sat in Pending Status Checks, off the branch.)
 
-  On that PR the consumer still does by hand what Renovate can't: bump
-  `branch=` in the apk `registryUrls` and move the apk pins to the new line.
-  (`apk-arch-rerun.yml` reads the line from the Dockerfile; a caller still
-  passing `alpine-branch` should drop it.) Renovate can't
-  do the pins here: it reads `registryUrls` from the base branch, so it looks
-  them up on the old line until this PR merges. Expect the build to fail until
-  the pins are moved.
+  **Working the PR, in this order:**
 
-  Expect the PR to open half-moved (`alpine:` only) and line deps to join
-  later, for three reasons. **Upstream lag**, which every consumer hits:
+  1. **It usually opens half-moved.** In a repo with a runtime `alpine:` base
+     it opens with that alone (it publishes first), and the build fails until
+     the hand edit, since the apk pins are still on the old line. Line deps
+     join later, for three reasons (below).
+  2. **Wait until every line dep has joined**: one per digest-pinned
+     `image:X.Y[.Z]-alpineA.B@sha256:…` tag in your Dockerfile
+     (`postgres:19.0-alpine3.24` counts too). Only those are tracked (not a
+     digest-less tag or a variant after the line; see "Not tracked" below),
+     so don't wait for the others. A rebase or a dashboard re-run loses
+     nothing at this stage. But it re-resolves digests, so if a new tag is
+     still missing an architecture, wait for its index to complete first (the
+     single-arch note above).
+  3. **Then hand-edit, once**, what Renovate can't: bump `branch=` in the apk
+     `registryUrls` and move the apk pins to the new line. (Renovate reads
+     `registryUrls` from the base branch, so it looks the pins up on the old
+     line until this PR merges. `apk-arch-rerun.yml` reads the line from the
+     Dockerfile; a caller still passing `alpine-branch` can drop it once that
+     Dockerfile names one line: its run logs `Alpine line on the default
+     branch: vX.Y`. A Dockerfile naming two lines needs it, but it then
+     applies to every PR and checks every pin against that one branch, so it
+     can't follow a crossing: bump it by hand.) After
+     a commit that isn't Renovate's, Renovate marks the branch edited and stops
+     updating it. A line dep that publishes later is never added, and ticking
+     rebase deletes the hand edits. If one is still days out (postgres for
+     3.25), merge without it only if nothing holds that image to the
+     runtime's line (no tripwire on it, nothing copied from it into the
+     runtime); it then opens its own `alpine line` PR afterwards. Otherwise
+     wait, or remove the dependency (house-manager #776 dropped its pgclient
+     stage).
+  4. **Keep the `deps` type** if you retitle before squashing (a scope is
+     fine: `deps(image): …`). `build:` and `chore:` are pre-excluded by
+     `release-drafter.yml`, so the crossing would drop out of the release
+     notes and bump nothing. Renovate's own title, `deps: update alpine line
+     to vX.Y`, needs no edit.
+
+  Why line deps join late: **Upstream lag**, which every consumer hits:
   `alpine:` publishes first, and the docker-library images follow through an
   official-images PR, per-arch builds and a 3-hourly publish job (Alpine 3.25:
   `alpine:3.25.0` at 02:24 UTC, `node:26.14.0-alpine3.25` at 20:40, postgres
@@ -794,11 +822,33 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   `toolchain-versions` node bump merges. Don't move the node tag by hand.
   **Mend's cache**: hosted Renovate overrides `datasource-docker-hub-tags` to
   90 minutes, so a new Docker Hub tag can stay invisible that long, manual
-  runs included. If the tag is on Docker Hub but the PR still lacks it, re-run
-  at least 90 minutes after it appeared. A local
+  runs included. The symptom is a detected `<img> (alpine line)` dep with no
+  update and no pending entry. If the tag is on Docker Hub but the PR still
+  lacks it, re-run at least 90 minutes after it appeared. A local
   `renovate --platform=local --dry-run=lookup` with an empty
   `RENOVATE_BASE_DIR` (and `RENOVATE_CACHE_DIR` unset, so the cache starts
   empty under it) tells a stale hosted cache from a config problem.
+
+  To see where a missing line dep is stuck:
+  - **Renovate side:** download the Mend job log (developer.mend.io, the
+    repo's job; JSON lines). Grep `"depName":"<img> (alpine line)"` and read
+    its `updates`. Read the run's "HTTP statistics": no `hub.docker.com`
+    among its hosts means the Hub tag list (fetched from
+    `hub.docker.com/v2/repositories/<repo>/tags`, cache namespace
+    `datasource-docker-hub-tags`) came from the package cache. The converse
+    doesn't hold: that entry lists hosts only (the per-URL breakdown is
+    trace-level, absent from Mend's debug log), so a `hub.docker.com` host may
+    be another image's fetch; then use the local `--dry-run=lookup` above.
+    Registry
+    `/v2/<repo>/tags/list` requests appear only for other registries, or as
+    the fallback when the Hub API fails. Also read "Package cache statistics"
+    and the global config's `cacheTtlOverride`.
+  - **Upstream:** the official-images PR that adds the line, then the
+    docker-library/meta commits (`builds.json`, keyed by build ID; a set
+    `.build.resolved` means built; the label is the build's first tag), then
+    the doi-janky `put-shared/light/<img>` job's last build. That job
+    publishes `library/<img>` every 3 hours at a fixed minute per image (node
+    :38, alpine :24, postgres :07), so it sets the ETA.
 
   To adopt, write the line into the tag and keep the digest:
   `FROM node:26.13.1-alpine3.24@sha256:…` (same digest as `26.13.1-alpine`).
@@ -810,9 +860,10 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
     a line dep shares with its image, so a preset extended after `:alpine`
     that names the image (`:node` after `:alpine`) takes it into its own group.
   - **A consumer that groups an image by name re-asserts the group last.** Its
-    own `packageRules` run after every preset, so house-manager's local
-    `postgres` group captures the postgres line dep (measured: the crossing
-    opened on `renovate/postgres`). End `packageRules` with
+    own `packageRules` run after every preset, so a local name-keyed group
+    captures the line dep (measured on house-manager's `postgres` group: the
+    crossing opened on `renovate/postgres`; #776 has since dropped that
+    stage, and its re-assertion stays as a guard). End `packageRules` with
     `{ "matchDepTypes": ["alpine-line"], "groupName": "alpine line" }`.
 
   `test/alpine-line.mjs` covers the extraction, the lookup for each image
