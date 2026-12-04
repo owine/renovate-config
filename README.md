@@ -796,7 +796,9 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
      line until this PR merges. `apk-arch-rerun.yml` reads the line from the
      Dockerfile; a caller still passing `alpine-branch` can drop it once that
      Dockerfile names one line: its run logs `Alpine line on the default
-     branch: vX.Y`. Keep it for a Dockerfile that names two.) After
+     branch: vX.Y`. A Dockerfile naming two lines needs it, but it then
+     applies to every PR and checks every pin against that one branch, so it
+     can't follow a crossing: bump it by hand.) After
      a commit that isn't Renovate's, Renovate marks the branch edited and stops
      updating it. A line dep that publishes later is never added, and ticking
      rebase deletes the hand edits. If one is still days out (postgres for
