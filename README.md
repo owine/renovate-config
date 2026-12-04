@@ -742,7 +742,8 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   but the PR still lacks it, suspect Mend's cache: hosted Renovate overrides `datasource-docker-hub-tags` to
   90 minutes, so a new Docker Hub tag can stay invisible that long, manual
   runs included. A local `renovate --platform=local --dry-run=lookup` with an
-  empty `RENOVATE_BASE_DIR` tells a stale hosted cache from a config problem.
+  empty `RENOVATE_BASE_DIR` (and `RENOVATE_CACHE_DIR` unset, so the cache
+  starts empty under it) tells a stale hosted cache from a config problem.
 
   To adopt, write the line into the tag and keep the digest:
   `FROM node:26.13.1-alpine3.24@sha256:…` (same digest as `26.13.1-alpine`).
