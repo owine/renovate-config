@@ -678,7 +678,8 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   indexes it checks is read from the Dockerfile at each PR head, per logical
   instruction (`\` continuations joined, comment lines dropped), from a
   `FROM` or a global `ARG` default (an `ARG` before the first `FROM`, either
-  quote). `alpine:X.Y[.Z]`, `alpine:edge` and the HA base image
+  quote), with `${NAME}`/`$NAME` resolved from those defaults
+  (`ARG ALPINE_VERSION=3.25` + `FROM alpine:${ALPINE_VERSION}`). `alpine:X.Y[.Z]`, `alpine:edge` and the HA base image
   `ghcr.io/home-assistant/base:X.Y` (its tag is the line) name it outright.
   Only when none does is an `-alpineX.Y` suffix tag's line used
   (`node:26.14.0-alpine3.25`), for a Dockerfile whose pins live in such a

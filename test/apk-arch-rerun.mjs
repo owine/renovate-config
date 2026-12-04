@@ -388,6 +388,8 @@ for (const [why, from, line] of [
   ['a FROM continued over lines, with a comment line inside', 'FROM --platform=$TARGETPLATFORM \\\n  # the runtime\n  alpine:3.25.0@sha256:' + 'c'.repeat(64), 'v3.25'],
   ['alpine:edge', 'FROM alpine:edge', 'edge'],
   ['a stage ARG after the first FROM, which is not a base', 'ARG V=1\nFROM alpine:3.25.0\nARG OLD=alpine:3.24.4', 'v3.25'],
+  ['an ARG-built tag, ${NAME} form', 'ARG ALPINE_VERSION=3.25\nFROM alpine:${ALPINE_VERSION}', 'v3.25'],
+  ['an ARG-built tag, $NAME form, through a second ARG', 'ARG V="3.25.0"\nARG IMG=docker.io/library/alpine:$V\nFROM $IMG AS runtime', 'v3.25'],
   ['an -alpineX.Y suffix tag when nothing names the line outright', 'FROM node:26.14.0-alpine3.25@sha256:' + 'd'.repeat(64) + ' AS app', 'v3.25'],
 ]) {
   const r = run({ ...linePr('c1', onLine(from, 'curl=8.24.0-r0')), defaultDockerfile: onLine(from) });
@@ -411,6 +413,7 @@ for (const [why, from, line] of [
 }
 for (const [why, def, msg] of [
   ['names no line', onLine('FROM debian:trixie'), 'names no Alpine line on the default branch'],
+  ['builds its tag from an ARG with no default', onLine('ARG V\nFROM alpine:${V}'), 'names no Alpine line on the default branch'],
   ['names two lines', 'FROM alpine:3.24.4 AS a\nFROM alpine:3.25.0\n', 'names several Alpine lines on the default branch (v3.24 v3.25)'],
   ['is missing', null, 'could not read Dockerfile on the default branch'],
 ]) {

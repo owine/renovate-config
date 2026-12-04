@@ -150,7 +150,9 @@ jobs:
           # docker.io/[library/]) and the HA base `ghcr.io/home-assistant/base:X.Y`,
           # whose tag is the line, name it outright. Only when nothing does is
           # a suffix tag's line used (`node:26.14.0-alpine3.25`), for a
-          # Dockerfile whose pins live in such a stage.
+          # Dockerfile whose pins live in such a stage. `${NAME}` / `$NAME`
+          # resolve from global ARG defaults (`ARG V=3.25` + `FROM alpine:${V}`);
+          # one with no default, or `${NAME:-x}`, stays unresolved.
           lines_of() {
             awk '
               function image(ref,   tag, at) {
@@ -167,16 +169,29 @@ jobs:
                   suffix["v" tag] = 1
                 }
               }
-              function instruction(line,   n, t, i, kw, v) {
+              function subst(ref,   out, i, rest, name, m) {
+                out = ""
+                while ((i = index(ref, "$")) > 0) {
+                  out = out substr(ref, 1, i - 1); rest = substr(ref, i + 1)
+                  if (substr(rest, 1, 1) == "{" && (m = index(rest, "}")) > 0) { name = substr(rest, 2, m - 2); rest = substr(rest, m + 1) }
+                  else if (match(rest, /^[A-Za-z_][A-Za-z0-9_]*/)) { name = substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 1) }
+                  else { out = out "$"; ref = rest; continue }
+                  out = out ((name in argv) ? argv[name] : "${" name "}")
+                  ref = rest
+                }
+                return out ref
+              }
+              function instruction(line,   n, t, i, kw, v, eq) {
                 n = split(line, t, /[ \t\r]+/)
                 i = 1; if (t[1] == "") i = 2
                 kw = tolower(t[i])
                 if (kw == "from") {
                   seen = 1
-                  for (i++; i <= n; i++) if (t[i] != "" && t[i] !~ /^--/) { image(t[i]); break }
+                  for (i++; i <= n; i++) if (t[i] != "" && t[i] !~ /^--/) { image(subst(t[i])); break }
                 } else if (kw == "arg" && !seen) {
-                  for (i++; i <= n; i++) if (index(t[i], "=")) {
-                    v = substr(t[i], index(t[i], "=") + 1); gsub(q, "", v); image(v)
+                  for (i++; i <= n; i++) if ((eq = index(t[i], "="))) {
+                    v = subst(substr(t[i], eq + 1)); gsub(q, "", v)
+                    argv[substr(t[i], 1, eq - 1)] = v; image(v)
                   }
                 }
               }
