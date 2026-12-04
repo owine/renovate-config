@@ -778,12 +778,15 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
 
   **Working the PR, in this order:**
 
-  1. **It opens half-moved** (`alpine:` only), and its build fails: the apk
-     pins are still on the old line. Line deps join later, for three reasons
-     (below).
-  2. **Wait until every line dep has joined**: one per image in your
-     Dockerfile whose tag carries `-alpineX.Y`. A rebase or a dashboard re-run
-     is safe at this stage.
+  1. **It usually opens half-moved.** In a repo with a runtime `alpine:` base
+     it opens with that alone (it publishes first), and the build fails until
+     the hand edit, since the apk pins are still on the old line. Line deps
+     join later, for three reasons (below).
+  2. **Wait until every line dep has joined**: one per digest-pinned
+     `image:X.Y.Z-alpineA.B@sha256:…` tag in your Dockerfile. Only those are
+     tracked (not a digest-less tag or a variant after the line; see "Not
+     tracked" below), so don't wait for the others. A rebase or a dashboard
+     re-run is safe at this stage.
   3. **Then hand-edit, once**, what Renovate can't: bump `branch=` in the apk
      `registryUrls` and move the apk pins to the new line. (Renovate reads
      `registryUrls` from the base branch, so it looks the pins up on the old
@@ -792,7 +795,11 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
      a commit that isn't Renovate's, Renovate marks the branch edited and stops
      updating it. A line dep that publishes later is never added, and ticking
      rebase deletes the hand edits. If one is still days out (postgres for
-     3.25), merge without it: it opens its own `alpine line` PR afterwards.
+     3.25), merge without it only if nothing holds that image to the
+     runtime's line (no tripwire on it, nothing copied from it into the
+     runtime); it then opens its own `alpine line` PR afterwards. Otherwise
+     wait, or remove the dependency (house-manager #776 dropped its pgclient
+     stage).
   4. **Keep the `deps` type** if you retitle before squashing (a scope is
      fine: `deps(image): …`). `build:` and `chore:` are pre-excluded by
      `release-drafter.yml`, so the crossing would drop out of the release
@@ -818,9 +825,13 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   To see where a missing line dep is stuck:
   - **Renovate side:** download the Mend job log (developer.mend.io, the
     repo's job; JSON lines). Grep `"depName":"<img> (alpine line)"` and read
-    its `updates`. Check for a `tags/list` request for `library/<img>`: none
-    means the list came from cache. Read "Package cache statistics" and the
-    global config's `cacheTtlOverride`.
+    its `updates`. Read the run's "HTTP statistics": no `hub.docker.com`
+    among its hosts means the Hub tag list (fetched from
+    `hub.docker.com/v2/repositories/<repo>/tags`, cache namespace
+    `datasource-docker-hub-tags`) came from the package cache. Registry
+    `/v2/<repo>/tags/list` requests appear only for other registries, or as
+    the fallback when the Hub API fails. Also read "Package cache statistics"
+    and the global config's `cacheTtlOverride`.
   - **Upstream:** the official-images PR that adds the line, then the
     docker-library/meta commits (`builds.json`, keyed by build ID; a set
     `.build.resolved` means built; the label is the build's first tag), then
