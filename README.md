@@ -719,10 +719,25 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   real `…-alpine3.24` tag and the image stays digest-pinned. Line deps share the
   `alpine line` group with `alpine:X.Y` minor bumps (formerly `alpine base
   image`), so the runtime base and every suffixed image cross in **one** PR,
-  never automerged. The soak can't open it half-moved: the line deps set
-  `internalChecksFilter: none`, and the `alpine:X.Y` minor is exempt from the
-  soak (`minimumReleaseAge: "0 days"`; the PR's review gates it, as for apk).
-  `renovate/stability-days` still stays pending until the line tags have soaked.
+  never automerged. Neither member is soaked (`minimumReleaseAge: "0 days"`);
+  the PR's review gates it, as for apk. A soak never held a merge here anyway:
+  `renovate/stability-days` sits on Renovate's own commit, and the hand-edit
+  commit every line PR needs (below) carries no such status. Requiring the
+  check in a ruleset wouldn't help either (no consumer does): the head commit
+  never gets it, so the PR could never merge. The line deps also keep
+  `internalChecksFilter: none`, so a soak re-added later can't drop one off
+  the branch.
+
+  The soak was also the only delay against a briefly **single-arch** tag.
+  docker-library's `library/<image>` index comes from a publish job that runs
+  every 3 hours and pushes whichever architectures exist at that run
+  (`alpine:3.25.0`'s riscv64 joined a run later than the rest). A line dep can
+  then pin the digest of an amd64-only index. The line PR's multi-arch CI build
+  is what catches it: if its arm64 build fails with no matching manifest,
+  check the tag's architectures on Docker Hub, and once the index is complete,
+  rebase the PR to refresh the digest (before the hand-edit commit; a rebase
+  after it deletes the hand edits). A consumer that deploys to an architecture
+  its CI doesn't build should check the tag's architecture list before merging.
   Same-line, digest and pinDigest steps stay with the native dep.
   (The minor first carried `internalChecksFilter: none` too. That is inert on a
   `matchUpdateTypes` rule, because lookup reads it before update-type rules
