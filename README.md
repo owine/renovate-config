@@ -712,7 +712,7 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
 
   | Image | Line dep proposes | Why |
   | --- | --- | --- |
-  | `node` | same node version, newer line (`26.13.1-alpine3.23` → `26.13.1-alpine3.24`) | a node version change must ride `toolchain-versions` with `.nvmrc`/`engines`; node republishes every release on each current line |
+  | `node` | same node version, newer line (`26.13.1-alpine3.23` → `26.13.1-alpine3.24`) | a node version change must ride `toolchain-versions` with `.nvmrc`/`engines`; docker-node builds every release on its two newest lines and drops one only when adding a newer, so it can't deadlock; but a new line is built only for each node line's current release |
   | anything else | newest line within the app major, app minor/patch included (`redis:8.4.8-alpine3.22` → `8.12.0-alpine3.23`) | other upstreams don't backfill (redis 8.4.x exists only on 3.22, 8.6+ only on 3.23), so a line-only move would deadlock |
 
   The line dep's value is the **whole tag**, so the digest lookup resolves the
@@ -734,6 +734,22 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   do the pins here: it reads `registryUrls` from the base branch, so it looks
   them up on the old line until this PR merges. Expect the build to fail until
   the pins are moved.
+
+  Expect the PR to open half-moved (`alpine:` only) and line deps to join
+  later, for three reasons. **Upstream lag**, which every consumer hits:
+  `alpine:` publishes first, and the docker-library images follow through an
+  official-images PR, per-arch builds and a 3-hourly publish job (Alpine 3.25:
+  `alpine:3.25.0` at 02:24 UTC, `node:26.14.0-alpine3.25` at 20:40, postgres
+  days later). **A repo behind on node**: a new line is built only for each
+  node line's current release, so the line dep joins once the
+  `toolchain-versions` node bump merges. Don't move the node tag by hand.
+  **Mend's cache**: hosted Renovate overrides `datasource-docker-hub-tags` to
+  90 minutes, so a new Docker Hub tag can stay invisible that long, manual
+  runs included. If the tag is on Docker Hub but the PR still lacks it, re-run
+  at least 90 minutes after it appeared. A local
+  `renovate --platform=local --dry-run=lookup` with an empty
+  `RENOVATE_BASE_DIR` (and `RENOVATE_CACHE_DIR` unset, so the cache starts
+  empty under it) tells a stale hosted cache from a config problem.
 
   To adopt, write the line into the tag and keep the digest:
   `FROM node:26.13.1-alpine3.24@sha256:…` (same digest as `26.13.1-alpine`).
