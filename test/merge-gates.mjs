@@ -1,0 +1,253 @@
+#!/usr/bin/env node
+// Behavior tests for WHO merges the groups that open before the soak ends.
+//
+// WHY THIS EXISTS: three groups (`toolchain-versions`, `python runtime`, `go
+// toolchain`) set `internalChecksFilter: none`, so the soak cannot split them
+// (#132). Their PR then opens before every member has aged, and only the
+// `renovate/stability-days` status holds the merge. Two gaps sat behind that,
+// both from GitHub-native auto-merge (`platformAutomerge`, on by default):
+//   - GitHub merges once the REQUIRED checks pass, and no consumer requires
+//     `renovate/stability-days`. trip-tracker #343 (Python 3.15.2, released
+//     2026-10-25) merged 2026-10-27 with the status still pending.
+//   - Renovate arms it when the PR opens and never disarms it. doc-scanner
+//     #418 opened automergeable (.nvmrc + pnpm); the node image joined a day
+//     later, flipping it to `needs-review`, and GitHub merged it 2 minutes on.
+// So each such group also sets `platformAutomerge: false`: Renovate merges it
+// itself, re-deciding `automerge` and reading the status on every run. Every
+// other group keeps GitHub's instant merge.
+//
+// It also guards a trap: filterInternalChecks reads `internalChecksFilter`
+// from the dep's config BEFORE update-type rules apply, so on a
+// `matchUpdateTypes` rule it does nothing (alpine.json's base minor, #187).
+//
+// Same approach as custom-managers.mjs: the real package-rule engine, lookup
+// filter, branch builder and PR-options builder out of the Renovate dist the
+// validate workflow's container already ships, starting from Renovate's own
+// option defaults so `platformAutomerge` is really on unless a rule says not.
+//
+// Locally:  npm i renovate && RENOVATE_DIST=./node_modules/renovate/dist node test/merge-gates.mjs
+
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const DIST = process.env.RENOVATE_DIST ?? '/usr/local/renovate/dist';
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+const load = async (rel) => {
+  const path = join(DIST, rel);
+  try {
+    return await import(pathToFileURL(path).href);
+  } catch (err) {
+    console.error(
+      `\nCannot import Renovate's dist at ${path}\n` +
+        `  ${err.message}\n\n` +
+        `This is a LAYOUT problem, not a config problem: the Renovate release this\n` +
+        `runs against has moved or renamed that module. If a Renovate image bump\n` +
+        `brought you here, the presets are probably fine — repoint the import and\n` +
+        `re-run. Set RENOVATE_DIST to test against a different install.\n`,
+    );
+    process.exit(2);
+  }
+};
+
+const { getConfig: getDefaults } = await load('config/defaults.js');
+const { resolveConfigPresets } = await load('config/presets/index.js');
+const { applyPackageRules } = await load('util/package-rules/index.js');
+const { get: getVersioning } = await load('modules/versioning/index.js');
+const { filterInternalChecks } = await load('workers/repository/process/lookup/filter-checks.js');
+const { classifyRelease } = await load('workers/repository/process/lookup/update-type.js');
+const { generateBranchConfig } = await load('workers/repository/updates/generate.js');
+const { checkMinimumReleaseAge } = await load('util/minimum-release-age.js');
+const { getPlatformPrOptions } = await load('workers/repository/update/pr/index.js');
+const { init } = await load('logger/index.js');
+await init();
+
+const ROOT = join(HERE, '..');
+const preset = (f) => JSON.parse(readFileSync(join(ROOT, f), 'utf8'));
+const def = preset('default.json');
+
+const failures = [];
+const fail = (name, msg) => failures.push(`${name}\n    ${msg.replace(/\n/g, '\n    ')}`);
+let checks = 0;
+const ok = (name) => console.log(`  ok  ${name}`);
+const bindFail = (msg) => {
+  console.error(`\n${msg}\n`);
+  process.exit(2);
+};
+
+const defaults = getDefaults();
+if (defaults.platformAutomerge !== true || defaults.internalChecksFilter !== 'strict' || defaults.automergeType !== 'pr')
+  bindFail(
+    `Renovate's defaults changed: platformAutomerge ${defaults.platformAutomerge}, internalChecksFilter ${defaults.internalChecksFilter}, automergeType ${defaults.automergeType}.\n` +
+      'Every check below assumes GitHub-native auto-merge is on and the soak filter strict unless a rule says otherwise.',
+  );
+const resolved = await resolveConfigPresets({ extends: def.extends });
+const builtin = resolved?.config?.packageRules ?? [];
+if (!builtin.length) bindFail(`Resolved default.json's extends but got no built-in packageRules; resolveConfigPresets changed its return shape.`);
+
+// A consumer chain on Renovate's defaults: built-ins, default.json, then each
+// preset in the consumer's own extends order.
+const { extends: _x, packageRules: defRules, description: _d, ...defTop } = def;
+const consumerConfig = (files) => ({
+  ...defaults,
+  ...defTop,
+  packageRules: [...builtin, ...defRules, ...files.flatMap((f) => preset(f).packageRules ?? [])],
+});
+
+// ---------------------------------------------------------------------------
+// Invariants over every preset rule
+// ---------------------------------------------------------------------------
+const presetFiles = readdirSync(ROOT).filter((f) => f.endsWith('.json') && !['renovate.json', 'package.json'].includes(f));
+const rules = presetFiles.flatMap((f) => (preset(f).packageRules ?? []).map((r, i) => ({ f, i, r })));
+{
+  checks++;
+  const name = 'invariant: no internalChecksFilter on a matchUpdateTypes rule (lookup reads it before update types apply)';
+  const bad = rules.filter(({ r }) => 'internalChecksFilter' in r && r.matchUpdateTypes);
+  if (bad.length) fail(name, bad.map(({ f, i, r }) => `${f} packageRules[${i}] (${JSON.stringify(r.matchUpdateTypes)}): inert; put it on a rule without matchUpdateTypes, or exempt that update type with minimumReleaseAge`).join('\n'));
+  else ok(name);
+}
+{
+  checks++;
+  const name = 'invariant: every internalChecksFilter none rule keeps GitHub-native auto-merge off (or never automerges)';
+  const bad = rules.filter(({ r }) => r.internalChecksFilter === 'none' && r.platformAutomerge !== false && r.automerge !== false);
+  if (bad.length) fail(name, bad.map(({ f, i, r }) => `${f} packageRules[${i}] (${r.groupName ?? 'no group'}): opens before the soak, and GitHub would merge it once CI passes`).join('\n'));
+  else ok(name);
+}
+
+// ---------------------------------------------------------------------------
+// The three runtime groups: lookup unfiltered, branch merged by Renovate
+// ---------------------------------------------------------------------------
+const nvmrc = { manager: 'nvm', depName: 'node', packageName: 'node', datasource: 'node-version', packageFile: '.nvmrc' };
+const engines = { manager: 'npm', depType: 'engines', depName: 'node', packageName: 'node', datasource: 'node-version', packageFile: 'package.json' };
+const pnpmPm = { manager: 'npm', depType: 'packageManager', depName: 'pnpm', packageName: 'pnpm', datasource: 'npm', packageFile: 'package.json' };
+const image = (depName) => ({ manager: 'dockerfile', depName, packageName: depName, datasource: 'docker', packageFile: 'Dockerfile' });
+const pyproject = { manager: 'pep621', depType: 'requires-python', depName: 'python', packageName: 'python', datasource: 'python-version', packageFile: 'pyproject.toml' };
+const goToolchain = { manager: 'gomod', depType: 'toolchain', depName: 'go', packageName: 'go', datasource: 'golang-version', packageFile: 'go.mod' };
+
+const chains = {
+  'youth-activity-scheduler': ['automerge.json', 'node.json', 'python.json', 'docker.json'],
+  'doc-scanner (:alpine)': ['automerge.json', 'node.json', 'docker.json', 'alpine.json'],
+  'trip-tracker': ['automerge.json', 'python.json', 'docker.json'],
+  labelprint: ['automerge.json', 'go.json', 'docker.json', 'alpine.json'],
+};
+// `filter` is the soak filter each member must get at lookup. pnpm stays
+// `strict` on purpose (node.json): it releases every 1-3 days, so under `none`
+// the branch's soak would restart with each one; under `strict` it takes its
+// newest soaked release instead.
+const groups = [
+  { group: 'toolchain-versions', chain: 'youth-activity-scheduler', members: [[nvmrc, 'none'], [engines, 'none'], [image('node'), 'none'], [pnpmPm, 'strict']] },
+  // :alpine gates the node image to review (alpine.json), so that branch never automerges.
+  { group: 'toolchain-versions', chain: 'doc-scanner (:alpine)', automerge: false, members: [[nvmrc, 'none'], [image('docker.io/library/node'), 'none'], [pnpmPm, 'strict']] },
+  { group: 'python runtime', chain: 'trip-tracker', members: [[pyproject, 'none'], [image('python'), 'none']] },
+  { group: 'go toolchain', chain: 'labelprint', members: [[goToolchain, 'none'], [image('golang'), 'none']] },
+];
+const asUpgrade = (cfg, dep, group) => ({ ...cfg, ...dep, branchName: `renovate/${group.replace(' ', '-')}`, newVersion: '9.9.9', updateType: 'patch' });
+
+for (const g of groups) {
+  checks++;
+  const name = `${g.group} (${g.chain}): soak cannot split it, and Renovate, not GitHub, merges it`;
+  const cfg = consumerConfig(chains[g.chain]);
+  const wrong = [];
+  const upgrades = [];
+  for (const [dep, filter] of g.members) {
+    const atLookup = await applyPackageRules({ ...cfg, ...dep });
+    if (atLookup.internalChecksFilter !== filter) wrong.push(`${dep.manager} ${dep.depName}: internalChecksFilter ${atLookup.internalChecksFilter} at lookup, want ${filter}`);
+    const typed = await applyPackageRules({ ...cfg, ...dep, updateType: 'patch' });
+    if (typed.groupName !== g.group) wrong.push(`${dep.manager} ${dep.depName}: groupName ${JSON.stringify(typed.groupName)}`);
+    if (typed.platformAutomerge !== false) wrong.push(`${dep.manager} ${dep.depName}: platformAutomerge ${typed.platformAutomerge}`);
+    upgrades.push(asUpgrade(typed, dep, g.group));
+  }
+  // generateBranchConfig takes platformAutomerge from whichever upgrade sorts
+  // first, so every member must carry it: try each one in the lead.
+  for (let i = 0; i < upgrades.length; i++) {
+    const lead = [upgrades[i], ...upgrades.filter((_, j) => j !== i)].map((u) => ({ ...u }));
+    const branch = generateBranchConfig(lead);
+    const who = `${branch.upgrades[0].manager} ${branch.upgrades[0].depName}`;
+    const want = g.automerge ?? true;
+    if (branch.automerge !== want) wrong.push(`led by ${who}: branch automerge ${branch.automerge}, want ${want}`);
+    if (getPlatformPrOptions(branch).usePlatformAutomerge) wrong.push(`led by ${who}: GitHub-native auto-merge would be armed; it ignores renovate/stability-days`);
+  }
+  if (wrong.length) fail(name, wrong.join('\n'));
+  else ok(name);
+}
+{
+  // Control: the defaults really arm GitHub auto-merge, and everything else
+  // keeps it. Without this, the checks above would pass on a config that
+  // never had platformAutomerge on at all.
+  checks++;
+  const name = 'control: any other automerged group still uses GitHub-native auto-merge';
+  const cfg = consumerConfig(chains['youth-activity-scheduler']);
+  const dep = { manager: 'npm', depType: 'devDependencies', depName: 'vite', packageName: 'vite', datasource: 'npm', packageFile: 'package.json' };
+  const typed = await applyPackageRules({ ...cfg, ...dep, updateType: 'minor' });
+  const branch = generateBranchConfig([{ ...typed, ...dep, branchName: 'renovate/vite', newVersion: '9.9.9', updateType: 'minor' }]);
+  if (branch.automerge !== true || !getPlatformPrOptions(branch).usePlatformAutomerge)
+    fail(name, `automerge ${branch.automerge}, usePlatformAutomerge ${getPlatformPrOptions(branch).usePlatformAutomerge}`);
+  else ok(name);
+}
+
+// ---------------------------------------------------------------------------
+// toolchain-versions through Node 26.14.0's real timeline
+//
+// Node shipped 2026-11-30; its Docker images were pushed 2026-12-01 02:42Z.
+// Under strict, .nvmrc/engines/pnpm soaked a day before the image, so the
+// branch opened without it (house-manager #766, youth-activity-scheduler
+// #770; doc-scanner #418 failed ERR_PNPM_UNSUPPORTED_ENGINE for 30 hours).
+// Ages are days at the moment of the run; `null` = not pushed yet.
+// ---------------------------------------------------------------------------
+const DAY = 86_400_000;
+const toolchainMembers = [
+  { dep: nvmrc, from: '26.13.1', to: '26.14.0', clock: 'node' },
+  { dep: engines, from: '26.13.1', to: '26.14.0', clock: 'node' },
+  { dep: pnpmPm, from: '12.24.0', to: '12.25.1', clock: 'pnpm' },
+  { dep: image('node'), from: '26.13.1', to: '26.14.0', clock: 'image' },
+];
+const timeline = [
+  { why: 'release day, image not pushed yet; pnpm\'s only candidate still soaking waits off the branch', ages: { node: 0.5, pnpm: 1, image: null }, kept: 2, stability: 'yellow', automerge: { 'youth-activity-scheduler': true, 'doc-scanner (:alpine)': true } },
+  { why: '.nvmrc soaked, image pushed a day later (2026-12-03)', ages: { node: 3.1, pnpm: 4, image: 2 }, kept: 4, stability: 'yellow', automerge: { 'youth-activity-scheduler': true, 'doc-scanner (:alpine)': false } },
+  { why: 'every member soaked (2026-12-04)', ages: { node: 4.3, pnpm: 5, image: 3.2 }, kept: 4, stability: 'green', automerge: { 'youth-activity-scheduler': true, 'doc-scanner (:alpine)': false } },
+];
+for (const chain of ['youth-activity-scheduler', 'doc-scanner (:alpine)']) {
+  const cfg = consumerConfig(chains[chain]);
+  for (const t of timeline) {
+    checks++;
+    const name = `toolchain-versions timeline (${chain}): ${t.why}`;
+    const wrong = [];
+    const upgrades = [];
+    for (const m of toolchainMembers) {
+      const age = t.ages[m.clock];
+      if (age === null) continue;
+      const atLookup = await applyPackageRules({ ...cfg, ...m.dep });
+      if (atLookup.enabled === false) continue;
+      const versioning = getVersioning(atLookup.versioning);
+      const releases = [{ version: m.to, releaseTimestamp: new Date(Date.now() - age * DAY).toISOString() }];
+      const { release, pendingChecks } = await filterInternalChecks({ ...atLookup, currentVersion: m.from }, versioning, 'non-major', releases);
+      const updateType = classifyRelease(versioning, m.from, release.version);
+      const typed = await applyPackageRules({ ...cfg, ...m.dep, updateType });
+      upgrades.push({ ...typed, ...m.dep, branchName: 'renovate/toolchain-versions', newVersion: release.version, releaseTimestamp: release.releaseTimestamp, pendingChecks, updateType });
+    }
+    if (upgrades.every((u) => u.pendingChecks)) wrong.push('every member is pending, so no branch would open at all');
+    const branch = generateBranchConfig(upgrades.map((u) => ({ ...u })));
+    if (branch.upgrades.length !== t.kept) wrong.push(`branch kept ${branch.upgrades.length} of ${t.kept}: ${JSON.stringify(branch.upgrades.map((u) => `${u.manager} ${u.depName}`))}`);
+    const stability = branch.upgrades.some((u) => checkMinimumReleaseAge(u, u.releaseTimestamp).isPending) ? 'yellow' : 'green';
+    if (stability !== t.stability) wrong.push(`renovate/stability-days ${stability}, expected ${t.stability}`);
+    if (branch.automerge !== t.automerge[chain]) wrong.push(`branch automerge ${branch.automerge}, expected ${t.automerge[chain]}`);
+    const github = getPlatformPrOptions(branch).usePlatformAutomerge;
+    if (github) wrong.push('GitHub-native auto-merge armed: it would merge on green CI regardless of stability-days, and stay armed after the image adds needs-review');
+    const renovateMerges = branch.automerge && stability === 'green';
+    if (wrong.length) fail(name, wrong.join('\n'));
+    else ok(`${name} (${branch.upgrades.length} members, stability-days ${stability}, ${renovateMerges ? 'Renovate merges' : 'waits'})`);
+  }
+}
+
+if (failures.length) {
+  console.error(`\n${failures.length} failure(s):\n`);
+  for (const f of failures) console.error(`  FAIL ${f}\n`);
+  console.error(
+    'These are BEHAVIOR failures. `renovate-config-validator` will still pass on\n' +
+      'this config. If the change was deliberate, update the expectation and say\n' +
+      'why in the commit message.\n',
+  );
+  process.exit(1);
+}
+console.log(`\n${checks} checks passed against Renovate at ${DIST}`);
