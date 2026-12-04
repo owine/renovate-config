@@ -712,7 +712,7 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
 
   | Image | Line dep proposes | Why |
   | --- | --- | --- |
-  | `node` | same node version, newer line (`26.13.1-alpine3.23` → `26.13.1-alpine3.24`) | a node version change must ride `toolchain-versions` with `.nvmrc`/`engines`; node republishes every release on each current line |
+  | `node` | same node version, newer line (`26.13.1-alpine3.23` → `26.13.1-alpine3.24`) | a node version change must ride `toolchain-versions` with `.nvmrc`/`engines`; the old line keeps getting new releases, so it can't deadlock, but a new line is built only for each node line's current release |
   | anything else | newest line within the app major, app minor/patch included (`redis:8.4.8-alpine3.22` → `8.12.0-alpine3.23`) | other upstreams don't backfill (redis 8.4.x exists only on 3.22, 8.6+ only on 3.23), so a line-only move would deadlock |
 
   The line dep's value is the **whole tag**, so the digest lookup resolves the
@@ -734,6 +734,15 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   do the pins here: it reads `registryUrls` from the base branch, so it looks
   them up on the old line until this PR merges. Expect the build to fail until
   the pins are moved.
+
+  A repo behind on node sees the PR open half-moved (`alpine:` only): the new
+  line has no tag for its node version yet. It completes once the
+  `toolchain-versions` node bump merges and the line dep's next lookup finds
+  the new tag. Don't move the node tag by hand. If the tag is on Docker Hub
+  but the PR still lacks it, suspect Mend's cache: hosted Renovate overrides `datasource-docker-hub-tags` to
+  90 minutes, so a new Docker Hub tag can stay invisible that long, manual
+  runs included. A local `renovate --platform=local --dry-run=lookup` with an
+  empty `RENOVATE_BASE_DIR` tells a stale hosted cache from a config problem.
 
   To adopt, write the line into the tag and keep the digest:
   `FROM node:26.13.1-alpine3.24@sha256:…` (same digest as `26.13.1-alpine`).
