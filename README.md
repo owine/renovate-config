@@ -655,6 +655,8 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
 
   jobs:
     rerun:
+      # Write @main; Renovate pins it to a digest (`@<sha> # main`) and keeps
+      # bumping it. Both PRs automerge.
       uses: owine/renovate-config/.github/workflows/apk-arch-rerun.yml@main
       with:
         workflow: ci.yml          # the workflow that builds the image on PRs
@@ -673,8 +675,21 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   | labelprint | `ci.yml` | `Dockerfile` |
   | nut-cgi | `build.yml` | `Dockerfile` |
 
-  The caller follows `@main` like every preset here, so a merge to this
-  workflow is live in all six on their next tick. The Alpine branch whose
+  Unlike the presets, the caller is **digest-pinned**. `default.json`'s
+  `pinDigests` covers the `github-actions` manager's `uses:` refs, reusable
+  workflows (depType `workflow`) included; only `uses-with` inputs are
+  exempt. So Renovate turns `@main` into `@<sha> # main` on the automerged
+  `pins` branch, and proposes a digest bump on the automerged
+  `all non-major ci dependencies` branch when `main` moves. That bump soaks
+  for 3 days (`default.json`'s `minimumReleaseAge`), so while `main` is busy
+  it can sit under the dashboard's *Pending Status Checks* for weeks
+  (doc-scanner stayed on `c293d28` from 2026-11-23). Closing the pin PR is no
+  opt-out (it automerges first). A merge to this workflow therefore reaches
+  each consumer only when its digest bump lands, and the six can sit on
+  different digests. To roll a change out now, tick the pending
+  `owine/renovate-config` digest bump in each consumer's dashboard.
+  Keep changes compatible with the inputs callers still pass: `alpine-branch`
+  stays accepted for that reason. The Alpine branch whose
   indexes it checks is read from the Dockerfile at each PR head, per logical
   instruction (`\` continuations joined, comment lines dropped), from a
   `FROM` or a global `ARG` default (an `ARG` before the first `FROM`, either
