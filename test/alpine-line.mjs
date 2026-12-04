@@ -430,9 +430,14 @@ for (const t of [
   const drafterVersioned = new RegExp(rule.replace(/^\/|\/$/g, ''));
   if (!drafterVersioned.source.includes('(?<to>')) bindFail(`release-drafter.yml group-changes[0] has no (?<to>) group (got ${JSON.stringify(rule)}); the title checks cannot bind.`);
   const all = await branchMembers({ alpine: 10, node: 10, postgres: 10 });
-  const [base, node] = all ?? [];
+  const [base, node, pg] = all ?? [];
+  // The same crossing aimed one line further, so a title hard-coded to the
+  // fixture's line can't pass.
+  const to325 = all && [{ ...base, newVersion: '3.25.0' }, { ...node, newVersion: '26.13.1-alpine3.25' }, { ...pg, newVersion: '19.0-alpine3.25' }];
   const cases = [
     { why: 'the whole crossing', members: all, want: 'deps: update alpine line to v3.24' },
+    { why: 'the whole crossing, one line further', members: to325, want: 'deps: update alpine line to v3.25' },
+    { why: 'a line dep alone (no alpine: runtime stage)', members: [node], want: 'deps: update alpine line to v3.24' },
     { why: 'the alpine:X.Y minor alone (it publishes first)', members: [base], want: 'deps: update alpine line to v3.24' },
     { why: 'half-moved: alpine + node line only', members: [base, node], want: 'deps: update alpine line to v3.24' },
     { why: 'members aiming at different lines', members: [base, { ...node, newVersion: '26.13.1-alpine3.25' }], want: 'deps: update alpine line' },
@@ -449,7 +454,7 @@ for (const t of [
     const wrong = [];
     if (branch.prTitle !== c.want) wrong.push(`prTitle ${JSON.stringify(branch.prTitle)}`);
     if (branch.commitMessage?.split('\n')[0] !== c.want) wrong.push(`commit subject ${JSON.stringify(branch.commitMessage)}`);
-    if (c.want.includes(' to ') && (drafter?.groups.group !== 'alpine line' || drafter?.groups.to !== 'v3.24'))
+    if (c.want.includes(' to ') && (drafter?.groups.group !== 'alpine line' || drafter?.groups.to !== c.want.split(' to ')[1]))
       wrong.push(`release-drafter group-changes rule 1 reads ${JSON.stringify(drafter?.groups)}`);
     if (wrong.length) fail(name, wrong.join('\n'));
     else ok(name);
