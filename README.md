@@ -118,7 +118,10 @@ gate and soak filter through every `:alpine` consumer chain, built-ins
 included (`workarounds:nodeDockerVersioning` would re-freeze node's suffix),
 that a soaking member can't drop off the branch, that a consumer's local
 name-keyed group needs the re-assertion, and that `doAutoReplace` rewrites
-tag and digest on one line.
+tag and digest on one line. The soak replay runs the lookup filter on the
+config as it stands **before** update-type rules apply, as Renovate does. The
+first version ran it on the typed config, so it passed while the live
+`alpine:3.25.0` bump was being held back.
 
 `test/release-drafter.mjs` closes the loop on the consumer side: it checks that
 the shared `release-drafter.yml` shows every commit type the presets release
@@ -702,9 +705,14 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   real `…-alpine3.24` tag and the image stays digest-pinned. Line deps share the
   `alpine line` group with `alpine:X.Y` minor bumps (formerly `alpine base
   image`), so the runtime base and every suffixed image cross in **one** PR,
-  never automerged. `internalChecksFilter: none` stops the soak from opening it
-  half-moved; `renovate/stability-days` still holds it until every member has
-  soaked. Same-line, digest and pinDigest steps stay with the native dep.
+  never automerged. The soak can't open it half-moved: the line deps set
+  `internalChecksFilter: none`, and the `alpine:X.Y` minor is exempt from the
+  soak (`minimumReleaseAge: "0 days"`; the PR's review gates it, as for apk).
+  `renovate/stability-days` still stays pending until the line tags have soaked.
+  Same-line, digest and pinDigest steps stay with the native dep.
+  (The minor first carried `internalChecksFilter: none` too. That is inert on a
+  `matchUpdateTypes` rule, because lookup reads it before update-type rules
+  apply. So Alpine 3.25.0 sat in Pending Status Checks, off the branch.)
 
   On that PR the consumer still does by hand what Renovate can't: bump
   `branch=` in the apk `registryUrls` and `alpine-branch` in

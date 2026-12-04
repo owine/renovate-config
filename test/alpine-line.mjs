@@ -170,6 +170,7 @@ const mainChain = consumerConfig(consumers['node + alpine (doc-scanner, house-ma
 // Extraction: one line dep per digest-pinned suffixed tag, whole tag as value
 // ---------------------------------------------------------------------------
 const D = (c) => `sha256:${c.repeat(64)}`;
+const DAY = 86_400_000;
 const lineDeps = (extractRegex(content, 'Dockerfile', cm)?.deps ?? []).map((d) => {
   normalizeDepNames(d);
   return { ...d, manager: 'regex', packageFile: 'Dockerfile' };
@@ -244,12 +245,15 @@ for (const [repo, files] of Object.entries(consumers)) {
       if (res.enabled !== false) wrong.push(`${label} ${updateType}: enabled (the native dep owns it)`);
     }
   }
-  // The runtime base's line move joins the same branch; its patch does not.
+  // The runtime base's line move joins the same branch, unsoaked (review is
+  // its gate); its patch does not, and keeps the soak.
+  const soakDays = (c) => checkMinimumReleaseAge(c, new Date().toISOString()).minimumReleaseAgeMs / DAY;
   const baseMinor = await applyPackageRules({ ...cfg, ...nativeImage('alpine', '3.23.8'), updateType: 'minor' });
   const basePatch = await applyPackageRules({ ...cfg, ...nativeImage('alpine', '3.24.3'), updateType: 'patch' });
-  if (baseMinor.groupName !== 'alpine line' || baseMinor.automerge !== false || baseMinor.internalChecksFilter !== 'none')
-    wrong.push(`alpine:X.Y minor: groupName ${JSON.stringify(baseMinor.groupName)}, automerge ${baseMinor.automerge}, internalChecksFilter ${baseMinor.internalChecksFilter}`);
-  if (basePatch.groupName !== 'dockerfile bases' || basePatch.automerge !== true) wrong.push(`alpine:X.Y.Z patch: groupName ${JSON.stringify(basePatch.groupName)}, automerge ${basePatch.automerge}`);
+  if (baseMinor.groupName !== 'alpine line' || baseMinor.automerge !== false || soakDays(baseMinor) !== 0)
+    wrong.push(`alpine:X.Y minor: groupName ${JSON.stringify(baseMinor.groupName)}, automerge ${baseMinor.automerge}, soak ${soakDays(baseMinor)} days (want 0)`);
+  if (basePatch.groupName !== 'dockerfile bases' || basePatch.automerge !== true || soakDays(basePatch) !== 3)
+    wrong.push(`alpine:X.Y.Z patch: groupName ${JSON.stringify(basePatch.groupName)}, automerge ${basePatch.automerge}, soak ${soakDays(basePatch)} days (want 3)`);
   if (wrong.length) fail(name, wrong.join('\n'));
   else ok(name);
 }
@@ -306,8 +310,7 @@ for (const [repo, files] of Object.entries(consumers)) {
 // then classifyRelease. Tags are real Docker Hub tags recorded 2026-11-30;
 // `*` marks a synthetic future tag.
 // ---------------------------------------------------------------------------
-const DAY = 86_400_000;
-const proposals = async (cfg, dep, tags, ages = {}) => {
+const proposals =async (cfg, dep, tags, ages = {}) => {
   const c = await applyPackageRules({ ...cfg, ...dep });
   const versioning = getVersioning(c.versioning);
   const compareValue = matchVersionCompatibility(c)?.compareValue ?? c.currentValue;
@@ -351,14 +354,23 @@ for (const c of lookupCases) {
 // house-manager's crossing: the runtime alpine base, node and postgres, each
 // dated by its own image. Under the default strict filter whichever is still
 // soaking drops off the branch, and the PR then fails the consumer's line
-// tripwire. All three must stay, with stability-days pending until all soaked.
+// tripwire. All three must stay, with stability-days pending until the line
+// deps soaked. The alpine:X.Y minor is exempt from the soak (the PR's review
+// gates it), so it never holds the branch back.
+//
+// The lookup filter runs on the config BEFORE update-type rules apply:
+// filterInternalChecks reads `internalChecksFilter` from it and resolves only
+// `minimumReleaseAge` per update type. So an `internalChecksFilter` on a
+// `matchUpdateTypes` rule is inert. The alpine minor rule carried one in #187
+// and Alpine 3.25.0 then sat in Pending Status Checks, off the branch.
 // ---------------------------------------------------------------------------
 const branchMembers = async (ages) => {
   const docker = getVersioning('docker');
   const members = [];
-  const base = await applyPackageRules({ ...mainChain, ...nativeImage('alpine', '3.23.8'), updateType: 'minor' });
+  const baseLookup = await applyPackageRules({ ...mainChain, ...nativeImage('alpine', '3.23.8') });
   const baseRel = [{ version: '3.24.4', releaseTimestamp: new Date(Date.now() - ages.alpine * DAY).toISOString() }];
-  const b = await filterInternalChecks({ ...base, currentVersion: '3.23.8' }, docker, 'non-major', baseRel);
+  const b = await filterInternalChecks({ ...baseLookup, currentVersion: '3.23.8' }, docker, 'non-major', baseRel);
+  const base = await applyPackageRules({ ...mainChain, ...nativeImage('alpine', '3.23.8'), updateType: 'minor' });
   members.push({ ...base, packageFile: 'Dockerfile (runtime)', newVersion: b.release.version, releaseTimestamp: b.release.releaseTimestamp, pendingChecks: b.pendingChecks, branchName: 'renovate/alpine-line' });
   for (const [dep, tags, file] of [
     [{ ...line('node'), currentValue: '26.13.1-alpine3.23' }, ['26.13.1-alpine3.24'], 'Dockerfile (base)'],
@@ -373,6 +385,7 @@ const branchMembers = async (ages) => {
 for (const t of [
   { why: 'every image soaked', ages: { alpine: 10, node: 10, postgres: 10 }, stability: 'green' },
   { why: 'alpine soaked, node -alpine3.24 tag fresh', ages: { alpine: 10, node: 1, postgres: 10 }, stability: 'yellow' },
+  { why: 'alpine:X.Y fresh, line tags soaked (Alpine 3.25.0, 2026-12-04)', ages: { alpine: 1, node: 10, postgres: 10 }, stability: 'green' },
   { why: 'every image fresh', ages: { alpine: 1, node: 1, postgres: 1 }, stability: 'yellow' },
 ]) {
   checks++;
