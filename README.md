@@ -783,15 +783,20 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
      the hand edit, since the apk pins are still on the old line. Line deps
      join later, for three reasons (below).
   2. **Wait until every line dep has joined**: one per digest-pinned
-     `image:X.Y.Z-alpineA.B@sha256:…` tag in your Dockerfile. Only those are
-     tracked (not a digest-less tag or a variant after the line; see "Not
-     tracked" below), so don't wait for the others. A rebase or a dashboard
-     re-run is safe at this stage.
+     `image:X.Y[.Z]-alpineA.B@sha256:…` tag in your Dockerfile
+     (`postgres:19.0-alpine3.24` counts too). Only those are tracked (not a
+     digest-less tag or a variant after the line; see "Not tracked" below),
+     so don't wait for the others. A rebase or a dashboard re-run loses
+     nothing at this stage. But it re-resolves digests, so if a new tag is
+     still missing an architecture, wait for its index to complete first (the
+     single-arch note above).
   3. **Then hand-edit, once**, what Renovate can't: bump `branch=` in the apk
      `registryUrls` and move the apk pins to the new line. (Renovate reads
      `registryUrls` from the base branch, so it looks the pins up on the old
      line until this PR merges. `apk-arch-rerun.yml` reads the line from the
-     Dockerfile; a caller still passing `alpine-branch` should drop it.) After
+     Dockerfile; a caller still passing `alpine-branch` can drop it once that
+     Dockerfile names one line: its run logs `Alpine line on the default
+     branch: vX.Y`. Keep it for a Dockerfile that names two.) After
      a commit that isn't Renovate's, Renovate marks the branch edited and stops
      updating it. A line dep that publishes later is never added, and ticking
      rebase deletes the hand edits. If one is still days out (postgres for
