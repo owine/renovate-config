@@ -353,8 +353,9 @@ for (const c of lookupCases) {
 // ---------------------------------------------------------------------------
 // The soak must not open the PR half-moved
 //
-// house-manager's crossing: the runtime alpine base, node and postgres, each
-// dated by its own image. Under the default strict filter whichever is still
+// A three-member crossing (house-manager's shape before #776 dropped its
+// postgres stage): the runtime alpine base, node and postgres, each dated by
+// its own image. Under the default strict filter whichever is still
 // soaking drops off the branch, and the PR then fails the consumer's line
 // tripwire. All three must stay. No member is soaked (the PR's review gates
 // it; the consumer's hand-edit commit never carried stability-days anyway, so
