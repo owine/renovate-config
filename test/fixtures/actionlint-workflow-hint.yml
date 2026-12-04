@@ -1,0 +1,17 @@
+name: Lint
+
+on:
+  pull_request:
+
+jobs:
+  actionlint:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98 # v6.0.1
+      - name: actionlint
+        id: actionlint
+        uses: kjanat/actionlint@220b76cfa568e00ed8b3c476898f849a722b88e2 # v1.17.1
+      - name: Summary
+        if: always()
+        run: |
+          echo "${{ steps.actionlint.outcome == 'failure' && 'actionlint failed. Test locally: `npx @kjanat/actionlint@1.17.1`' || '' }}" >> "$GITHUB_STEP_SUMMARY"

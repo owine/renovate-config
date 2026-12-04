@@ -129,8 +129,12 @@ const branchesFor = async (ups) => {
   const flat = await flattenUpdates(structuredClone(config), packageFiles);
   const out = {};
   for (const u of ups) {
-    const hit = flat.find((f) => f.depName === u.dep.depName && f.updateType === 'major');
-    out[u.dep.depName] = hit ? hit.branchName : '(no major update produced)';
+    const hit = flat.find((f) => f.depName === u.dep.depName && f.packageFile === u.packageFile && f.updateType === 'major');
+    // Keyed by depName alone where it is unique, so the `apart` expectations
+    // stay readable; a member that shares its depName (actionlint's npm
+    // strings in two files) is told apart by its file.
+    const key = ups.filter((o) => o.dep.depName === u.dep.depName).length > 1 ? `${u.dep.depName} (${u.packageFile})` : u.dep.depName;
+    out[key] = hit ? hit.branchName : '(no major update produced)';
   }
   return out;
 };
@@ -215,6 +219,16 @@ const together = [
       major('github-actions', 'github-tags', 'actions/download-artifact', 'v8.0.2', 'v9.0.0', { depType: 'action' }),
     ],
     branch: 'renovate/major-github-actions-artifact',
+  },
+  {
+    group: 'actionlint',
+    why: 'the `npx @kjanat/actionlint@X.Y.Z` local-run strings must name the version CI runs; npm publishes the Action\'s tag numbers, so all members share one major (no override needed)',
+    ups: [
+      major('github-actions', 'github-tags', 'kjanat/actionlint', 'v1.17.1', 'v2.0.0', { depType: 'action' }),
+      major('regex', 'npm', '@kjanat/actionlint', '1.17.1', '2.0.0', { packageFile: 'CLAUDE.md' }),
+      major('regex', 'npm', '@kjanat/actionlint', '1.17.1', '2.0.0', { packageFile: '.github/workflows/lint.yml' }),
+    ],
+    branch: 'renovate/major-2-actionlint',
   },
 ];
 

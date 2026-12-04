@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Behavior tests for default.json's two customManagers and python.json's
+// Behavior tests for default.json's three customManagers and python.json's
 // `uv python install` manager.
 //
 // WHY THIS EXISTS: CI's other gate, `renovate-config-validator --strict`, is a
@@ -47,7 +47,11 @@ const load = async (rel) => {
 const { extractPackageFile } = await load('modules/manager/custom/regex/index.js');
 const { doAutoReplace } = await load('workers/repository/update/branch/auto-replace.js');
 const { GlobalConfig } = await load('config/global.js');
-const { matchRegexOrGlobList } = await load('util/string-match.js');
+// The function Renovate's extract worker itself uses to pick a manager's files.
+// NOT util/string-match's matchRegexOrGlobList: that one honours `!` negation,
+// getMatchingFiles does not (it ORs each pattern through matchRegexOrGlob), so
+// a check built on it would pass a negated pattern Renovate ignores.
+const { getMatchingFiles } = await load('workers/repository/extract/file-match.js');
 const { init } = await load('logger/index.js');
 await init(); // otherwise every Renovate log line is swallowed with a warning
 
@@ -70,6 +74,7 @@ const customManagersOf = (file) => JSON.parse(readFileSync(join(HERE, '..', file
 const managers = {
   annotation: { file: 'default.json', index: 0, marker: 'Bump version literals in GitHub Actions workflows' },
   runners: { file: 'default.json', index: 1, marker: 'Make runner labels visible where they are NOT a literal' },
+  actionlint: { file: 'default.json', index: 2, marker: 'Track the npm `@kjanat/actionlint@X.Y.Z` strings' },
   uvPython: { file: 'python.json', index: 0, marker: 'Track `uv python install' },
 };
 
@@ -102,6 +107,7 @@ const NODE = (depName, currentValue) => ({
 });
 const RUNNER = (depName, currentValue) => ({ depName, currentValue, datasource: 'github-runners' });
 const PYTHON = (currentValue) => ({ depName: 'python', currentValue, datasource: 'python-version', versioning: 'npm' });
+const ACTIONLINT = (currentValue) => ({ depName: '@kjanat/actionlint', currentValue, datasource: 'npm', versioning: 'npm' });
 
 const cases = [
   {
@@ -180,6 +186,29 @@ const cases = [
     replace: { depName: 'macos', newValue: '16-large', from: 'runner: macos-15-large', to: 'runner: macos-16-large' },
   },
   {
+    manager: 'actionlint',
+    fixture: 'actionlint-local-run.md',
+    packageFile: 'CONTRIBUTING.md',
+    why: 'npx, npx -y and an inline-backtick string extract; the Action ref, a `@v` tag and a longer package name do not',
+    expect: [ACTIONLINT('1.17.1'), ACTIONLINT('1.17.1'), ACTIONLINT('1.17.1')],
+    replace: { depIndex: 0, newValue: '1.17.2', from: 'npx @kjanat/actionlint@1.17.1                             # GitHub', to: 'npx @kjanat/actionlint@1.17.2                             # GitHub' },
+  },
+  {
+    manager: 'actionlint',
+    fixture: 'actionlint-local-run.md',
+    packageFile: 'CONTRIBUTING.md',
+    why: 'the inline-backtick string is rewritten inside its backticks, and the stale 1.7.12 beside it is left alone',
+    expect: [ACTIONLINT('1.17.1'), ACTIONLINT('1.17.1'), ACTIONLINT('1.17.1')],
+    replace: { depIndex: 2, newValue: '1.17.2', from: '`npx @kjanat/actionlint@1.17.1` (not brew\'s stale 1.7.12)', to: '`npx @kjanat/actionlint@1.17.2` (not brew\'s stale 1.7.12)' },
+  },
+  {
+    manager: 'actionlint',
+    fixture: 'actionlint-workflow-hint.yml',
+    why: 'a hint inside a single-quoted ${{ }} literal extracts once; the `uses:` line beside it stays the github-actions manager\'s',
+    expect: [ACTIONLINT('1.17.1')],
+    replace: { depIndex: 0, newValue: '1.17.2', from: "Test locally: `npx @kjanat/actionlint@1.17.1`' || '' }}", to: "Test locally: `npx @kjanat/actionlint@1.17.2`' || '' }}" },
+  },
+  {
     manager: 'uvPython',
     fixture: 'uv-python-install.yml',
     why: 'one bare X.Y or X.Y.Z is tracked; lists, 3.14t, rc, cpython@, matrix and specifiers are not',
@@ -213,14 +242,16 @@ const fail = (name, msg) => failures.push(`${name}\n    ${msg.replace(/\n/g, '\n
 // packageFile is synthetic: the fixtures live outside .github/workflows so that
 // GitHub does not try to run them and this repo's own Renovate does not extract
 // them. managerFilePatterns is therefore asserted separately, below.
+// A case may name its own (e.g. a markdown file for the actionlint manager).
 const PACKAGE_FILE = '.github/workflows/ci.yml';
 
 for (const c of cases) {
   const name = `${c.fixture} — ${c.why}`;
   const config = managers[c.manager].config;
   const content = readFileSync(join(HERE, 'fixtures', c.fixture), 'utf8');
+  const packageFile = c.packageFile ?? PACKAGE_FILE;
 
-  const deps = extractPackageFile(content, PACKAGE_FILE, config)?.deps ?? [];
+  const deps = extractPackageFile(content, packageFile, config)?.deps ?? [];
   const got = deps.map(normalise);
   if (JSON.stringify(got) !== JSON.stringify(c.expect)) {
     fail(name, `extracted ${got.length} dep(s), expected ${c.expect.length}\n` +
@@ -235,7 +266,7 @@ for (const c of cases) {
   }
 
   const depIndex = c.replace.depIndex ?? deps.findIndex((d) => d.depName === c.replace.depName);
-  const target = join(workspace, PACKAGE_FILE);
+  const target = join(workspace, packageFile);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, content);
 
@@ -243,7 +274,7 @@ for (const c of cases) {
     ...config,
     ...deps[depIndex],
     manager: 'regex', // the custom api is keyed WITHOUT the `custom.` prefix
-    packageFile: PACKAGE_FILE,
+    packageFile,
     depIndex,
     baseDeps: deps,
     newValue: c.replace.newValue,
@@ -280,11 +311,28 @@ for (const c of cases) {
 }
 
 // managerFilePatterns — the one thing the synthetic packageFile above bypasses.
+// Per-manager additions on top of the shared workflow-only lists.
+const extraPaths = {
+  actionlint: {
+    // Every file the fleet's local-run strings live in (2026-12-04).
+    shouldMatch: ['CLAUDE.md', 'CONTRIBUTING.md', 'README.md', 'claude-terminal/README.md', '.github/LINTING.md'],
+    // Dated plan/spec docs are history and must never be rewritten; the
+    // HA add-on changelog and docs live beside a README but are not one.
+    shouldNot: [
+      'docs/superpowers/plans/x.md',
+      'docs/superpowers/specs/2026-10-26-release-notes-template-design.md',
+      'claude-terminal/CHANGELOG.md',
+      'claude-terminal/DOCS.md',
+      '.github/ISSUE_TEMPLATE/bug.md',
+      'package.json',
+    ],
+  },
+};
 for (const [name, m] of Object.entries(managers)) {
   const label = `${name} managerFilePatterns`;
-  const matches = (f) => matchRegexOrGlobList(f, m.config.managerFilePatterns);
-  const shouldMatch = ['.github/workflows/ci.yml', '.github/workflows/release.yaml'];
-  const shouldNot = ['.github/actions/setup/action.yml', '.github/workflows/nested/ci.yml', 'docs/ci.yml'];
+  const matches = (f) => getMatchingFiles({ manager: name, managerFilePatterns: m.config.managerFilePatterns }, [f]).length === 1;
+  const shouldMatch = ['.github/workflows/ci.yml', '.github/workflows/release.yaml', ...(extraPaths[name]?.shouldMatch ?? [])];
+  const shouldNot = ['.github/actions/setup/action.yml', '.github/workflows/nested/ci.yml', 'docs/ci.yml', ...(extraPaths[name]?.shouldNot ?? [])];
   const wrong = [
     ...shouldMatch.filter((f) => !matches(f)).map((f) => `should match but does not: ${f}`),
     ...shouldNot.filter((f) => matches(f)).map((f) => `should NOT match but does: ${f}`),
