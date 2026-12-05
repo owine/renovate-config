@@ -23,9 +23,8 @@
 # written to disk.
 #
 # Exit 1 only for a caller problem (a bad input, an index that can't be
-# fetched, a default-branch Dockerfile that names no single Alpine line with
-# no `alpine-branch` to stand in), so a misconfigured caller goes red instead of silently doing
-# nothing. Every per-PR outcome exits 0.
+# fetched, a default-branch Dockerfile that names no single Alpine line), so
+# a misconfigured caller goes red instead of silently doing nothing. Every per-PR outcome exits 0.
 #
 # The caller stub is in README (Consumer notes, apk architecture lag). The
 # step script is tested by test/apk-arch-rerun.mjs; change both together.
@@ -46,13 +45,6 @@ on:
         description: Alpine architecture names the caller builds (x86_64, aarch64, …), space- or comma-separated.
         type: string
         default: x86_64 aarch64
-      alpine-branch:
-        description: >-
-          Deprecated override (e.g. v3.24, edge). Leave it out: the branch is read
-          from the Dockerfile at each PR head. When set, it wins, and the run warns
-          if it disagrees with the default branch's Dockerfile.
-        type: string
-        default: ""
       components:
         description: Alpine repository components, space- or comma-separated.
         type: string
@@ -89,7 +81,6 @@ jobs:
           WORKFLOW: ${{ inputs.workflow }}
           DOCKERFILE: ${{ inputs.dockerfile }}
           ARCHES: ${{ inputs.arches }}
-          ALPINE_BRANCH: ${{ inputs.alpine-branch }}
           COMPONENTS: ${{ inputs.components }}
           MAX_ATTEMPTS: ${{ inputs.max-attempts }}
           DRY_RUN: ${{ inputs.dry-run }}
@@ -103,7 +94,6 @@ jobs:
           [[ $WORKFLOW =~ ^[A-Za-z0-9_.-]+\.ya?ml$ ]] || die "workflow must be a file name like ci.yml (got '$WORKFLOW')"
           [[ $DOCKERFILE =~ ^[A-Za-z0-9_./-]+$ && $DOCKERFILE != *..* && $DOCKERFILE != /* ]] \
             || die "dockerfile must be a repo-relative path (got '$DOCKERFILE')"
-          [[ -z $ALPINE_BRANCH || $ALPINE_BRANCH =~ ^(v[0-9]+\.[0-9]+|edge)$ ]] || die "alpine-branch must look like v3.24 (got '$ALPINE_BRANCH')"
           [[ $MAX_ATTEMPTS =~ ^[1-9][0-9]*$ ]] || die "max-attempts must be a positive integer (got '$MAX_ATTEMPTS')"
           arches=$(tr ',' ' ' <<<"$ARCHES" | xargs)
           components=$(tr ',' ' ' <<<"$COMPONENTS" | xargs)
@@ -219,26 +209,12 @@ jobs:
           # Checked every tick, against the default branch, so a caller whose
           # Dockerfile names no line goes red now, not on the first PR that
           # needs a rerun.
-          default_lines='' default_read=''
-          if gh api "repos/$GH_REPO/contents/$DOCKERFILE" -H 'Accept: application/vnd.github.raw' >"$work/Dockerfile.default" 2>/dev/null; then
-            default_read=1
-            default_lines=$(lines_of "$work/Dockerfile.default")
-          elif [[ -z $ALPINE_BRANCH ]]; then
-            die "could not read $DOCKERFILE on the default branch to find the Alpine line; check the dockerfile input"
-          fi
-          if [[ -z $ALPINE_BRANCH ]]; then
-            [[ -n $default_lines ]] || die "$DOCKERFILE names no Alpine line on the default branch ($hint), and no alpine-branch is set"
-            [[ $default_lines != *$'\n'* ]] || die "$DOCKERFILE names several Alpine lines on the default branch (${default_lines//$'\n'/ }); align them, or set alpine-branch"
-            echo "Alpine line on the default branch: $default_lines. Each PR is checked against the line its own $DOCKERFILE names."
-          elif [[ -z $default_read ]]; then
-            echo "::warning::alpine-branch $ALPINE_BRANCH is used for every PR: could not read $DOCKERFILE on the default branch to compare (check the dockerfile input)."
-          elif [[ -z $default_lines || $default_lines == *$'\n'* ]]; then
-            echo "::warning::alpine-branch $ALPINE_BRANCH is used for every PR: $DOCKERFILE names no single Alpine line to read instead ($hint)."
-          elif [[ $default_lines != "$ALPINE_BRANCH" ]]; then
-            echo "::warning::alpine-branch $ALPINE_BRANCH disagrees with $DOCKERFILE on the default branch ($default_lines). The input wins; drop it to follow the Dockerfile."
-          else
-            echo "::notice::alpine-branch is deprecated: $DOCKERFILE already names $default_lines. Drop the input."
-          fi
+          gh api "repos/$GH_REPO/contents/$DOCKERFILE" -H 'Accept: application/vnd.github.raw' >"$work/Dockerfile.default" 2>/dev/null \
+            || die "could not read $DOCKERFILE on the default branch to find the Alpine line; check the dockerfile input"
+          default_lines=$(lines_of "$work/Dockerfile.default")
+          [[ -n $default_lines ]] || die "$DOCKERFILE names no Alpine line on the default branch ($hint)"
+          [[ $default_lines != *$'\n'* ]] || die "$DOCKERFILE names several Alpine lines on the default branch (${default_lines//$'\n'/ }); align them on one line"
+          echo "Alpine line on the default branch: $default_lines. Each PR is checked against the line its own $DOCKERFILE names."
 
           # Every exact `name=version` argument of an `apk add`, read the way
           # Docker reads the file: comment lines drop out even inside a `\`
@@ -316,14 +292,10 @@ jobs:
               echo "::warning::#$pr: no exact apk add pins found in $DOCKERFILE; not rerunning blind."; continue
             fi
             echo "#$pr: pins: ${pins//$'\n'/ }"
-            if [[ -n $ALPINE_BRANCH ]]; then
-              branch=$ALPINE_BRANCH
-            else
-              branch=$(lines_of "$work/Dockerfile")
-              if [[ -z $branch || $branch == *$'\n'* ]]; then
-                if [[ -z $branch ]]; then what="no Alpine line"; else what="several Alpine lines (${branch//$'\n'/ })"; fi
-                echo "::warning::#$pr: $DOCKERFILE at ${sha:0:7} names $what; not rerunning blind."; continue
-              fi
+            branch=$(lines_of "$work/Dockerfile")
+            if [[ -z $branch || $branch == *$'\n'* ]]; then
+              if [[ -z $branch ]]; then what="no Alpine line"; else what="several Alpine lines (${branch//$'\n'/ })"; fi
+              echo "::warning::#$pr: $DOCKERFILE at ${sha:0:7} names $what; not rerunning blind."; continue
             fi
             load_indexes "$branch"
             missing=0

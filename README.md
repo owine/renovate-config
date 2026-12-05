@@ -694,8 +694,9 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   each consumer only when its digest bump lands, and the six can sit on
   different digests. To roll a change out now, tick the pending
   `owine/renovate-config` digest bump in each consumer's dashboard.
-  Keep changes compatible with the inputs callers still pass: `alpine-branch`
-  stays accepted for that reason. The Alpine branch whose
+  Keep changes compatible with the inputs callers still pass: GitHub fails
+  a caller that passes an input the workflow doesn't declare. The Alpine
+  branch whose
   indexes it checks is read from the Dockerfile at each PR head, per logical
   instruction (`\` continuations joined, comment lines dropped), from a
   `FROM` or a global `ARG` default (an `ARG` before the first `FROM`, either
@@ -707,15 +708,13 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   stage. So nothing needs bumping when the line moves, and an `alpine line`
   PR is checked against the new line: before its hand edit, the old-line pins
   show as missing there and it isn't rerun pointlessly. A PR head naming no
-  line, or two, is left alone with a warning. With no `alpine-branch`, every
-  tick also reads the line from the default branch and exits 1 if it finds
-  none, or two different ones. `alpine-branch` is a deprecated override: it
-  used to be a required second copy of the line that failed silently when
-  stale (pins looked missing, so nothing was ever rerun). When set it wins
-  for every PR, and the default-branch check only warns (if the Dockerfile
-  disagrees, names no single line, or can't be read). Drop it from callers.
-  The job exits 1 only for a caller problem (a bad input, an index it can't
-  fetch, or, with no `alpine-branch`, no single Alpine line in the
+  line, or two, is left alone with a warning. Every tick also reads the line
+  from the default branch and exits 1 if it finds none, or two different
+  ones. There is no input to override it: the `alpine-branch` input it
+  replaced was a second copy of the line that failed silently when stale
+  (pins looked missing, so nothing was ever rerun), and it was removed once
+  all six callers had dropped it. The job exits 1 only for a caller problem
+  (a bad input, an index it can't fetch, or no single Alpine line in the
   default-branch Dockerfile), so a misconfigured caller shows red instead of
   quietly doing nothing. A pin in a build stage that runs on only one
   platform is still checked on every architecture. That is conservative: the
@@ -799,12 +798,10 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   3. **Then hand-edit, once**, what Renovate can't: bump `branch=` in the apk
      `registryUrls` and move the apk pins to the new line. (Renovate reads
      `registryUrls` from the base branch, so it looks the pins up on the old
-     line until this PR merges. `apk-arch-rerun.yml` reads the line from the
-     Dockerfile; a caller still passing `alpine-branch` can drop it once that
-     Dockerfile names one line: its run logs `Alpine line on the default
-     branch: vX.Y`. A Dockerfile naming two lines needs it, but it then
-     applies to every PR and checks every pin against that one branch, so it
-     can't follow a crossing: bump it by hand.) After
+     line until this PR merges. `apk-arch-rerun.yml` needs no edit: it reads
+     the line from this PR's Dockerfile, so it checks the pins against the
+     new line, and after the merge its run logs `Alpine line on the default
+     branch: vX.Y`.) After
      a commit that isn't Renovate's, Renovate marks the branch edited and stops
      updating it. A line dep that publishes later is never added, and ticking
      rebase deletes the hand edits. If one is still days out (postgres for
