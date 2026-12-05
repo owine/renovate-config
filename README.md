@@ -475,11 +475,11 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   **split-brain build** (test jobs on the new image, container builds on the
   old) that stayed **green**, because both images work and nothing flags the
   mismatch. `default.json` adds a `github-runners` customManager covering the
-  three shapes that exist in this fleet:
+  three shapes, all seen in this fleet (the first two are still in use):
 
   ```yaml
   # a. matrix.include[] — doc-scanner, youth-activity-scheduler, nut-cgi,
-  #    MLB-Deferred-Contract-Calculator, house-manager
+  #    house-manager, trip-tracker, labelprint, ha-hetrixtools-agent
   include:
     - { platform: linux/arm64, runner: ubuntu-26.04-arm }
 
@@ -489,9 +489,15 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
       type: string
       default: 'ubuntu-24.04'
 
-  # c. JSON string inside a run: step — trip-tracker's dynamic matrix
+  # c. JSON string inside a run: step — no current consumer. The last one moved
+  #    to a static matrix.include (shape a) in trip-tracker #433.
   - run: echo 'matrix=[{"runner":"ubuntu-26.04"}]' >> "$GITHUB_OUTPUT"
   ```
+
+  Shape c stays on purpose. It is not a pattern of its own, only the optional
+  quotes around `runner` in shape a's pattern. Those cost nothing, and they keep a
+  future JSON-built matrix from going invisible. `test/fixtures/runner-json-in-run.yml`
+  keeps it tested.
 
   **The capture mirrors the built-in manager's own regex**
   (`^\s*(?<depName>[a-zA-Z]+)-(?<currentValue>[^\s]+)`): `currentValue` takes
