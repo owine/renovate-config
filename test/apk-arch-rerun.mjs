@@ -144,7 +144,6 @@ const DEFAULT_ENV = {
   WORKFLOW: 'test.yml',
   DOCKERFILE: 'Dockerfile',
   ARCHES: 'x86_64 aarch64',
-  ALPINE_BRANCH: '', // derived from the Dockerfile; set per check to exercise the override
   COMPONENTS: 'main,community',
   MAX_ATTEMPTS: '3',
   DRY_RUN: 'false',
@@ -315,8 +314,6 @@ const ONE = {
   check('an index that cannot be fetched exits 1 and reruns nothing', r.code === 1 && !r.reruns.length && r.out.includes('could not fetch'), show(r));
 }
 for (const [k, v] of [
-  ['ALPINE_BRANCH', '3.24'],
-  ['ALPINE_BRANCH', 'v3.24/../edge'],
   ['WORKFLOW', '../ci.yml'],
   ['WORKFLOW', 'ci'],
   ['DOCKERFILE', '../Dockerfile'],
@@ -336,7 +333,8 @@ for (const [k, v] of [
 //
 // alpine-branch used to be a required input, a fourth copy of the line that a
 // human had to bump on every `alpine line` PR. Left stale it failed quietly:
-// pins looked missing, so nothing was ever rerun.
+// pins looked missing, so nothing was ever rerun. #200 made it a deprecated
+// override; it was removed once all six callers had dropped it.
 // ---------------------------------------------------------------------------
 const EDGE = { edge_main_x86_64: { curl: '8.24.0-r0' }, edge_main_aarch64: { curl: '8.24.0-r0' }, edge_community_x86_64: {}, edge_community_aarch64: {} };
 const V325 = {
@@ -432,36 +430,11 @@ for (const [why, def, msg] of [
 ]) {
   const r = run({ ...ONE, defaultDockerfile: def });
   check(
-    `a default-branch Dockerfile that ${why}, with no alpine-branch, exits 1 before listing PRs`,
+    `a default-branch Dockerfile that ${why} exits 1 before listing PRs`,
     r.code === 1 && r.out.includes(msg) && !r.calls.includes('gh pr list'),
     show(r) + r.calls,
   );
 }
-{
-  const r = run({ ...linePr('d1', onLine('FROM alpine:3.25.0', 'curl=8.24.0-r0')), defaultDockerfile: onLine('FROM alpine:3.25.0') }, { ALPINE_BRANCH: 'v3.24' });
-  check(
-    'alpine-branch, when set, still wins, and warns that it disagrees with the default branch',
-    r.code === 0 && !r.reruns.length && r.out.includes('(v3.24: main community)') && r.out.includes('::warning::alpine-branch v3.24 disagrees with Dockerfile on the default branch (v3.25)'),
-    show(r),
-  );
-}
-{
-  const r = run({ ...ONE, defaultDockerfile: null }, { ALPINE_BRANCH: 'v3.24' });
-  check(
-    'alpine-branch with an unreadable default-branch Dockerfile says it could not read it',
-    r.code === 0 && same(r.reruns, ['9101 --failed']) && r.out.includes('could not read Dockerfile on the default branch to compare'),
-    show(r),
-  );
-}
-{
-  const r = run(ONE, { ALPINE_BRANCH: 'v3.24' });
-  check('alpine-branch matching the Dockerfile reruns as before and says the input is deprecated', r.code === 0 && same(r.reruns, ['9101 --failed']) && r.out.includes('::notice::alpine-branch is deprecated'), show(r));
-}
-{
-  const r = run({ ...ONE, defaultDockerfile: onLine('FROM debian:trixie') }, { ALPINE_BRANCH: 'v3.24' });
-  check('alpine-branch stands in when the Dockerfile names no line, with a warning', r.code === 0 && same(r.reruns, ['9101 --failed']) && r.out.includes('::warning::alpine-branch v3.24 is used for every PR'), show(r));
-}
-
 rmSync(TMP, { recursive: true, force: true });
 if (failures.length) {
   console.error(`\n${failures.length} of ${checks} checks FAILED:\n\n  ${failures.join('\n\n  ')}\n`);
