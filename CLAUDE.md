@@ -102,14 +102,15 @@ The non-obvious rules each one carries:
   `config.yaml` + `CHANGELOG.md` in one signed `createCommitOnBranch` commit,
   only after the multi-arch manifest exists, forward-only.
 - **Docker, retagged** (doc-scanner canonical, house-manager, trip-tracker,
-  youth-activity-scheduler): `release.yml` retags main's existing
+  youth-activity-scheduler, labelprint): `release.yml` retags main's existing
   `sha-<long>` digest, never rebuilds; floating tags move forward-only;
   `ci-pass` must keep the publish job in its `needs`; nothing inside the image
   may claim a semver (it reports the commit SHA).
-- **Docker, rebuilt** (MLB-Deferred-Contract-Calculator, nut-cgi): built from
-  the tagged commit; nut-cgi's image tags keep the `v`. Kept on purpose:
-  downstream pins them by version + digest, so their non-forward-only `latest`
-  is harmless.
+- **Docker, rebuilt** (nut-cgi): built from the tagged commit; its image tags
+  keep the `v`. Kept on purpose: downstream pins it by version + digest, so
+  its non-forward-only `latest` is harmless. (MLB-Deferred-Contract-Calculator
+  left this shape, and release-drafter, when its #314 moved it to a Cloudflare
+  Worker; labelprint's arrival keeps the fleet at ten.)
 
 Downstream, owine/docker-piwine pins every first-party image as
 `X.Y.Z@sha256:…` (nut-cgi `vX.Y.Z@…`).
