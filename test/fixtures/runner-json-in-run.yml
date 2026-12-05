@@ -1,7 +1,9 @@
 # frozen fixture — do not bump. Shape (c): the same key inside a JSON string in
-# a `run:` step, as in owine/trip-tracker's dynamically-built matrix. The
-# closing `"` must terminate the capture, which is what the negated class in
-# currentValue is for.
+# a `run:` step. No current consumer: the last one, owine/trip-tracker's
+# dynamically-built matrix, moved to a static `matrix.include` in
+# trip-tracker #433. Kept on purpose, so a future JSON-built matrix stays
+# tracked. The closing `"` must terminate the capture, which is what the
+# negated class in currentValue is for.
 name: matrix
 on: [push]
 jobs:

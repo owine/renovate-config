@@ -1,6 +1,6 @@
 # frozen fixture — do not bump. Shape (a): `matrix.include[]` entries, as in
-# doc-scanner, youth-activity-scheduler, nut-cgi,
-# MLB-Deferred-Contract-Calculator and house-manager. The built-in
+# doc-scanner, youth-activity-scheduler, nut-cgi, house-manager, trip-tracker,
+# labelprint and ha-hetrixtools-agent. The built-in
 # github-actions manager reads literal `runs-on:` ONLY, so without this
 # customManager the arm lane is invisible and merging Renovate's partial PR
 # ships a green split-brain build.
