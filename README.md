@@ -948,11 +948,13 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   - **Never pass that ARG as a `--build-arg` (or `build-args:`) in CI.** The
     build would then use an image Renovate doesn't track, while the PR shows the
     default being bumped and tested.
-  - **Write the bare official name** (`node:`, `postgres:`), not
-    `docker.io/library/…`. Either spelling groups correctly, but two rules name
-    only one: `default.json`'s LTS-aware node versioning matches only `node`,
-    and `docker.json`'s `breaking` label for majors matches only
-    `docker.io/library/postgres`. A literal `FROM` has the same gaps.
+  - **Either spelling works** (`node:` or `docker.io/library/node:`). The
+    extractor keeps the name as written, and every rule covers both:
+    groups, `docker.json`'s `breaking` label for majors (bare `postgres` since
+    #209), and node versioning. `default.json`'s node versioning rule names
+    only `node`, but Renovate's built-in node docker workaround matches
+    `/(?:^|/)node$/` and sets the same versioning for the qualified name.
+    Prefer the bare name anyway, for consistency across the fleet.
   - **Keep literal any `FROM` that CI parses as text.** Such tooling sees
     `${NODE_IMAGE}`, not the image. doc-scanner's `ci.yml` "Compute apk closure
     cache key" step reads the last `FROM`'s second field

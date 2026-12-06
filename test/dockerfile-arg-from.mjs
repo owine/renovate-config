@@ -257,12 +257,17 @@ const expectations = (hasAlpine) => [
   { dep: 'alpine', updateType: 'minor', groupName: hasAlpine ? 'alpine line' : 'dockerfile bases', automerge: !hasAlpine, needsReview: hasAlpine, why: hasAlpine ? 'alpine.json gates the alpine base minor' : 'no gate without :alpine' },
   { dep: 'alpine', updateType: 'patch', groupName: 'dockerfile bases', automerge: true, needsReview: false, why: 'an alpine patch stays on the line' },
   { dep: 'alpine', updateType: 'digest', groupName: 'dockerfile bases', automerge: true, needsReview: false, why: 'a digest refresh rides dockerfile bases' },
-  // Service images: dockerfile bases, majors reviewed.
+  // Service images: dockerfile bases, majors reviewed. Only the data tier
+  // (postgres) is a runtime-major `breaking` candidate in docker.json, and the
+  // BARE spelling must carry it too: the rule once named only
+  // `docker.io/library/postgres`, so `FROM postgres:X` majors went unlabelled.
   ...['postgres', 'mariadb', 'redis'].flatMap((n) => [
-    { dep: n, updateType: 'minor', groupName: 'dockerfile bases', automerge: true, needsReview: false, why: 'rides dockerfile bases' },
+    { dep: n, updateType: 'minor', groupName: 'dockerfile bases', automerge: true, needsReview: false, breaking: false, why: 'rides dockerfile bases' },
     { dep: n, updateType: 'digest', groupName: 'dockerfile bases', automerge: true, needsReview: false, why: 'digest refresh rides dockerfile bases' },
-    { dep: n, updateType: 'major', automerge: false, needsReview: true, why: "default.json's major review" },
+    { dep: n, updateType: 'major', automerge: false, needsReview: true, breaking: n === 'postgres', why: n === 'postgres' ? "default.json's major review + docker.json's runtime-major label" : "default.json's major review" },
   ]),
+  // The runtime image's majors are `breaking` in both spellings.
+  ...['node', 'docker.io/library/node'].map((n) => ({ dep: n, updateType: 'major', breaking: true, why: "docker.json's runtime-major label" })),
 ];
 for (const [repo, files] of Object.entries(consumers)) {
   checks++;
@@ -276,7 +281,14 @@ for (const [repo, files] of Object.entries(consumers)) {
     if (e.groupName !== undefined && res.groupName !== e.groupName) wrong.push(`${label}: groupName ${JSON.stringify(res.groupName)}, expected ${JSON.stringify(e.groupName)}`);
     if (e.automerge !== undefined && res.automerge !== e.automerge) wrong.push(`${label}: automerge ${res.automerge}, expected ${e.automerge}`);
     if (e.needsReview !== undefined && !!res.addLabels?.includes('needs-review') !== e.needsReview) wrong.push(`${label}: addLabels ${JSON.stringify(res.addLabels)}`);
+    if (e.breaking !== undefined && !!res.addLabels?.includes('breaking') !== e.breaking) wrong.push(`${label}: addLabels ${JSON.stringify(res.addLabels)}, expected ${e.breaking ? '' : 'no '}\`breaking\``);
     if (e.versioning !== undefined && res.versioning !== e.versioning) wrong.push(`${label}: versioning ${JSON.stringify(res.versioning)}, expected ${JSON.stringify(e.versioning)}`);
+  }
+  // The npm client `postgres` (postgres.js) shares the image's bare name; its
+  // majors are ordinary library majors, not a data-tier change.
+  {
+    const res = await applyPackageRules({ ...cfg, manager: 'npm', datasource: 'npm', depName: 'postgres', packageName: 'postgres', depType: 'dependencies', packageFile: 'package.json', updateType: 'major' });
+    if (res.addLabels?.includes('breaking')) wrong.push(`npm postgres (postgres.js) major: addLabels ${JSON.stringify(res.addLabels)}, expected no \`breaking\` (the label is for the docker image)`);
   }
   for (const d of argDeps) {
     const res = await applyPackageRules({ ...cfg, ...asDockerfile(d) });

@@ -53,14 +53,20 @@
       "groupName": "docker-actions"
     },
     {
-      "description": "Runtime/data-tier major bumps are breaking-change candidates — extra labels",
+      "description": "Runtime major bumps are breaking-change candidates — extra labels. The runtimes are listed in BOTH spellings, because the dockerfile extractor keeps the name as written (`FROM node:X` is depName `node`, `FROM docker.io/library/node:X` is `docker.io/library/node`). Bare `node`/`python` are deliberately NOT scoped to the docker datasource: `.nvmrc`, pyenv and `requires-python` majors are the same runtime change. The data tier (postgres) is the next rule. test/dockerfile-arg-from.mjs asserts the label for both node spellings.",
       "matchPackageNames": [
         "node",
         "python",
-        "/^docker\\.io\\/library\\/postgres/",
         "/^docker\\.io\\/library\\/python/",
         "/^docker\\.io\\/library\\/node/"
       ],
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["breaking", "needs-review"]
+    },
+    {
+      "description": "Data-tier (postgres image) major bumps are breaking-change candidates — the same extra labels as the runtime rule above. SCOPED TO THE DOCKER DATASOURCE, unlike the runtimes: the npm client `postgres` (postgres.js) shares the bare name, and its majors are library majors, not a database change. Both spellings, because the extractor keeps the name as written: `FROM postgres:X` is depName `postgres`, `FROM docker.io/library/postgres:X` is `docker.io/library/postgres`. Bare `postgres` was missing until 2026-12-06, so bare postgres image majors went unlabelled (trip-tracker's compose `postgres:19.0-alpine` was exposed). test/dockerfile-arg-from.mjs asserts the label on bare postgres image majors and its absence on npm `postgres`, the other service images and minors.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres", "/^docker\\.io\\/library\\/postgres/"],
       "matchUpdateTypes": ["major"],
       "addLabels": ["breaking", "needs-review"]
     }
