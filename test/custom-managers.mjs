@@ -330,10 +330,11 @@ for (const c of cases) {
       changed.map(([b, a]) => `- ${b ?? '(end of file)'}\n+ ${a ?? '(line removed)'}`).join('\n'));
   } else if (
     !changed[0][0].includes(c.replace.from) ||
-    !changed[0][1].includes(c.replace.to) ||
-    // A rewrite that APPENDS the new value and keeps the old one passes the
-    // two checks above; the stale value must be gone from the line.
-    changed[0][1].includes(c.replace.from)
+    // EXACT: the line after must be the line before with `from` swapped for
+    // `to`, and nothing else. Substring checks alone pass a rewrite that
+    // appends the new value beside the old one, or that truncates the line
+    // to just the new value (both found by Sourcery on #208).
+    changed[0][1] !== changed[0][0].replace(c.replace.from, c.replace.to)
   ) {
     fail(name, `auto-replace rewrote the wrong line\n` +
       `expected: ${c.replace.from} -> ${c.replace.to}\n` +
