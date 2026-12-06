@@ -328,7 +328,13 @@ for (const c of cases) {
   if (changed.length !== 1) {
     fail(name, `auto-replace changed ${changed.length} line(s), expected exactly 1\n` +
       changed.map(([b, a]) => `- ${b ?? '(end of file)'}\n+ ${a ?? '(line removed)'}`).join('\n'));
-  } else if (!changed[0][0].includes(c.replace.from) || !changed[0][1].includes(c.replace.to)) {
+  } else if (
+    !changed[0][0].includes(c.replace.from) ||
+    !changed[0][1].includes(c.replace.to) ||
+    // A rewrite that APPENDS the new value and keeps the old one passes the
+    // two checks above; the stale value must be gone from the line.
+    changed[0][1].includes(c.replace.from)
+  ) {
     fail(name, `auto-replace rewrote the wrong line\n` +
       `expected: ${c.replace.from} -> ${c.replace.to}\n` +
       `got:      ${changed[0][0].trim()} -> ${changed[0][1].trim()}`);
