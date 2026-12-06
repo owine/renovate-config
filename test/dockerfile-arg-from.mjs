@@ -284,6 +284,12 @@ for (const [repo, files] of Object.entries(consumers)) {
     if (e.breaking !== undefined && !!res.addLabels?.includes('breaking') !== e.breaking) wrong.push(`${label}: addLabels ${JSON.stringify(res.addLabels)}, expected ${e.breaking ? '' : 'no '}\`breaking\``);
     if (e.versioning !== undefined && res.versioning !== e.versioning) wrong.push(`${label}: versioning ${JSON.stringify(res.versioning)}, expected ${JSON.stringify(e.versioning)}`);
   }
+  // The npm client `postgres` (postgres.js) shares the image's bare name; its
+  // majors are ordinary library majors, not a data-tier change.
+  {
+    const res = await applyPackageRules({ ...cfg, manager: 'npm', datasource: 'npm', depName: 'postgres', packageName: 'postgres', depType: 'dependencies', packageFile: 'package.json', updateType: 'major' });
+    if (res.addLabels?.includes('breaking')) wrong.push(`npm postgres (postgres.js) major: addLabels ${JSON.stringify(res.addLabels)}, expected no \`breaking\` (the label is for the docker image)`);
+  }
   for (const d of argDeps) {
     const res = await applyPackageRules({ ...cfg, ...asDockerfile(d) });
     if (res.pinDigests !== true) wrong.push(`${short(d)}: pinDigests ${res.pinDigests}, expected true (default.json)`);
