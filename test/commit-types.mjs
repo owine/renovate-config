@@ -328,6 +328,31 @@ const consumers = [
         'LIVE but harmless: the annotated CI matrix lanes (ci:) share the branch with .nvmrc/packageManager (chore:), so it comes out `ci: update toolchain-versions` (unifi-protect-mcp #323, unifi-network-mcp #303); both types are hidden and every member is dev-only in a library. LATENT and harmful: a Dockerfile `FROM node` would add a releasing `deps:` that ships hidden. Neither unifi-protect-mcp nor unifi-network-mcp has a Dockerfile (2026-10-13). Split the image out of the group before adding one.',
     },
   },
+  {
+    // owine/doc-scanner and owine/house-manager, in their extends order.
+    name: 'alpine',
+    files: ['default.json', 'automerge.json', 'node.json', 'docker.json', 'alpine.json'],
+    cases: [
+      // `alpine line` is the Alpine crossing: the base image and every
+      // `-alpineX.Y` line dep move together, and the crossing ships, so it must
+      // release. alpine.json's `alpine` rule keys on name + docker datasource,
+      // not manager, so a workflow `container: alpine:X.Y` (github-actions,
+      // path-typed ci:) joins the group too; without the group's own `deps`
+      // type it would retype the whole crossing `ci:` and release-drafter
+      // would hide it. No fleet repo has such a container (2026-12-06).
+      { why: 'FROM alpine minor: the crossing itself', u: { manager: 'dockerfile', depName: 'alpine', datasource: 'docker', packageFile: 'Dockerfile', updateType: 'minor' }, group: 'alpine line', type: 'deps' },
+      { why: 'alpine-line dep (postgres -alpineX.Y suffix)', u: { manager: 'regex', depName: 'postgres (alpine line)', packageName: 'postgres', datasource: 'docker', depType: 'alpine-line', packageFile: 'Dockerfile', updateType: 'minor' }, group: 'alpine line', type: 'deps' },
+      { why: 'alpine-line dep (node -alpineX.Y suffix)', u: { manager: 'regex', depName: 'node (alpine line)', packageName: 'node', datasource: 'docker', depType: 'alpine-line', packageFile: 'Dockerfile', updateType: 'minor' }, group: 'alpine line', type: 'deps' },
+      { why: 'LATENT: workflow `container: alpine` minor joins the crossing and must not retype it ci:', u: { manager: 'github-actions', depName: 'alpine', datasource: 'docker', depType: 'container', packageFile: WF, updateType: 'minor' }, group: 'alpine line', type: 'deps' },
+
+      // Controls: the rest of an :alpine repo keeps its types.
+      { why: 'FROM alpine patch stays on dockerfile bases', u: { manager: 'dockerfile', depName: 'alpine', datasource: 'docker', packageFile: 'Dockerfile', updateType: 'patch' }, group: 'dockerfile bases', type: 'deps' },
+      { why: 'apk package rides alpine packages', u: { manager: 'regex', depName: 'curl', datasource: 'apk', packageFile: 'Dockerfile', updateType: 'patch' }, group: 'alpine packages', type: 'deps' },
+      { why: 'FROM node minor stays in toolchain-versions', u: { manager: 'dockerfile', depName: 'node', datasource: 'docker', packageFile: 'Dockerfile', updateType: 'minor' }, group: 'toolchain-versions', type: 'deps' },
+      { why: 'Action bump stays ci', u: action('actions/create-github-app-token', 'minor', '.github/workflows/release.yml'), group: CI_GROUP, type: 'ci' },
+    ],
+    knownMixed: {},
+  },
 ];
 
 for (const consumer of consumers) {
