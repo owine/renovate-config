@@ -53,10 +53,11 @@
       "groupName": "docker-actions"
     },
     {
-      "description": "Runtime/data-tier major bumps are breaking-change candidates — extra labels",
+      "description": "Runtime/data-tier major bumps are breaking-change candidates — extra labels. Every image is listed in BOTH spellings, because the dockerfile extractor keeps the name as written: `FROM postgres:X` is depName `postgres`, `FROM docker.io/library/postgres:X` is `docker.io/library/postgres`. Bare `postgres` was missing until 2026-12-06, so a bare postgres major went unlabelled (trip-tracker's compose `postgres:19.0-alpine` was exposed). test/dockerfile-arg-from.mjs asserts the label for both node spellings and bare postgres, and its absence for the other service images.",
       "matchPackageNames": [
         "node",
         "python",
+        "postgres",
         "/^docker\\.io\\/library\\/postgres/",
         "/^docker\\.io\\/library\\/python/",
         "/^docker\\.io\\/library\\/node/"
