@@ -49,11 +49,13 @@
       "addLabels": ["needs-review"]
     },
     {
-      "description": "Alpine base image (docker datasource) minor bumps cross release lines, which requires hand-editing the `branch=vX.Y` in the consumer's apk registryUrls. Gate ONLY these to manual review; never automerge. They share the `alpine line` group with the `alpine line` deps above (formerly their own `alpine base image` group), so a runtime `FROM alpine:3.25.x` and the `-alpine3.25` build images move in ONE PR instead of two that each fail a consumer's line tripwire. `minimumReleaseAge: \"0 days\"` keeps the soak from splitting that PR. NOT `internalChecksFilter: none`: lookup reads `internalChecksFilter` before update-type rules apply, so on this `matchUpdateTypes` rule it did nothing. In #187 Alpine 3.25.0 then sat in Pending Status Checks, and the line deps (`none`) would have opened the PR without it. `minimumReleaseAge` IS resolved per update type, so the minor is never pending and always joins. The soak this drops is replaced by the PR's manual review, as for apk. Patch bumps and digest-only rebuilds stay within the line (registryUrls still valid) and ride docker.json's 'dockerfile bases' group + automerge.json's non-major bundle. commitMessageTopic/commitMessageExtra: see the line-dep rule below.",
+      "description": "Alpine base image (docker datasource) minor bumps cross release lines, which requires hand-editing the `branch=vX.Y` in the consumer's apk registryUrls. Gate ONLY these to manual review; never automerge. They share the `alpine line` group with the `alpine line` deps above (formerly their own `alpine base image` group), so a runtime `FROM alpine:3.25.x` and the `-alpine3.25` build images move in ONE PR instead of two that each fail a consumer's line tripwire. `minimumReleaseAge: \"0 days\"` keeps the soak from splitting that PR. NOT `internalChecksFilter: none`: lookup reads `internalChecksFilter` before update-type rules apply, so on this `matchUpdateTypes` rule it did nothing. In #187 Alpine 3.25.0 then sat in Pending Status Checks, and the line deps (`none`) would have opened the PR without it. `minimumReleaseAge` IS resolved per update type, so the minor is never pending and always joins. The soak this drops is replaced by the PR's manual review, as for apk. Patch bumps and digest-only rebuilds stay within the line (registryUrls still valid) and ride docker.json's 'dockerfile bases' group + automerge.json's non-major bundle. commitMessageTopic/commitMessageExtra: see the line-dep rule below. SCOPED TO THE DOCKERFILE MANAGER (`matchManagers: [dockerfile]`, which also covers the ARG-in-FROM form). Without it, the name + datasource keys would pull a workflow `container: alpine:X.Y` (github-actions, path-typed `ci:` by default.json) into the group. A branch takes the highest-priority type among its upgrades and `deps` is unranked, so that one CI line would retype the whole crossing `ci:`, and release-drafter would hide a shipped base-image change. Typing the group `deps:` alone is not the fix: a CI-only container bump would then cut a release (Sourcery on #210). So the CI container stays on the CI bundle, and both `alpine line` rules ALSO set `semanticCommitType: deps` as a second guard, as python.json's `python runtime` and go.json's `go toolchain` do. No fleet repo has such a container (2026-12-06). test/commit-types.mjs (`alpine` consumer) asserts both.",
+      "matchManagers": ["dockerfile"],
       "matchDatasources": ["docker"],
       "matchPackageNames": ["alpine"],
       "matchUpdateTypes": ["minor"],
       "groupName": "alpine line",
+      "semanticCommitType": "deps",
       "commitMessageTopic": "alpine line",
       "commitMessageExtra": "to v{{{newMajor}}}.{{{newMinor}}}",
       "minimumReleaseAge": "0 days",
@@ -67,6 +69,7 @@
       "versioning": "regex:^(?<compatibility>\\d+)\\.(?<build>\\d+)(?:\\.(?<revision>\\d+))?-alpine(?<major>\\d+)\\.(?<minor>\\d+)$",
       "versionCompatibility": "^(?<version>.+)$",
       "groupName": "alpine line",
+      "semanticCommitType": "deps",
       "commitMessageTopic": "alpine line",
       "commitMessageExtra": "to v{{{newMajor}}}.{{{newMinor}}}",
       "internalChecksFilter": "none",
