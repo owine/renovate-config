@@ -39,10 +39,13 @@ renovate-config-validator --strict renovate.json default.json automerge.json \
 
 `.mcp.json` registers `rcd` (secustor/renovate-config-debugger), a debugging
 aid, not a test. Its `simulate`/`compare_simulations` answer which rules
-match a dependency and what an edit changes for it. To try a preset edit,
-pass it as a consumer config (`extends: ["github>owine/renovate-config"]`
-plus the edited preset). The `extends` is fetched from `main`; strip
-`description` first, since it changes no behavior. It cannot see what
+match a dependency and what an edit changes for it. Feed it the output of
+`scripts/rcd-flatten.mjs <consumer>/renovate.json` (or a preset list such as
+`default,automerge,<the preset you edited>`): it resolves this repo's presets
+from the checkout, your edit included, with Renovate's own merge, because a
+`github>` extends is fetched from `main`, unauthenticated, and hits GitHub's
+403 rate limit within a few runs. It is a debugging helper, not a
+fleet-copied step, so it has no test. rcd cannot see what
 happens after rule matching: branch splitting, mixed-branch commit types,
 soak and automerge timing. Those stay with `test/*.mjs`. Renovate bumps
 its pin through `renovate.json`'s `.mcp.json` manager.
