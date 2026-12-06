@@ -1,0 +1,38 @@
+{
+  "mcpServers": {
+    "scoped-pinned": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@renovate-config-debugger/cli@0.5.2", "mcp"],
+      "env": {}
+    },
+    "unscoped-pinned": {
+      "command": "npx",
+      "args": ["-y", "some-mcp-server@1.4.0"]
+    },
+    "prerelease": {
+      "command": "npx",
+      "args": ["-y", "@example/beta-mcp@2.0.0-rc.1"]
+    },
+    "unpinned": {
+      "command": "npx",
+      "args": ["-y", "@example/unpinned-mcp"]
+    },
+    "dist-tag": {
+      "command": "npx",
+      "args": ["-y", "@example/tagged-mcp@latest"]
+    },
+    "range": {
+      "command": "npx",
+      "args": ["-y", "ranged-mcp@^1.2.3"]
+    },
+    "build-metadata": {
+      "command": "npx",
+      "args": ["-y", "built-mcp@1.2.3+build.5"]
+    },
+    "remote": {
+      "type": "http",
+      "url": "https://mcp.example.com/pkg@1.2.3"
+    }
+  }
+}

@@ -3,5 +3,26 @@
   "extends": [
     "local>owine/renovate-config",
     "local>owine/renovate-config:automerge"
+  ],
+  "packageRules": [
+    {
+      "description": "Review every `.mcp.json` pin bump by hand: no automerge, its own branch. An MCP server is a third-party npm package that Claude Code runs on this machine with the user's full access (workspace, environment, credentials) in every session, and nothing in CI runs it, so a green check proves nothing about the new version. The 3-day soak stays (default.json). OWN GROUP, NOT JUST `automerge: false`: a branch automerges only if EVERY upgrade on it does (`generateBranchConfig`), so a non-automerge pin left in automerge.json's `all non-major dependencies` bundle would hold this repo's whole bundle for review. Scoped by file, which is exactly the customManager's own reach. Raised by Sourcery's review of #208.",
+      "matchFileNames": [".mcp.json"],
+      "groupName": "mcp servers",
+      "automerge": false,
+      "addLabels": ["needs-review"]
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "Track the npm versions pinned in `.mcp.json`, the project-scope MCP servers Claude Code starts with `npx -y <package>@X.Y.Z`. Renovate has no built-in manager for that file, so a pin there would never move. REPO-LOCAL on purpose: no other fleet repo has a `.mcp.json` (2026-12-06), and a manager in a shared preset reaches every consumer. GENERIC over the package name, so the next pinned server is tracked without an edit here. Matches one whole JSON string: the leading `\"` anchors it to the start of an argument, so the npm name cannot start mid-string (a URL like `\"https://host/pkg@1.2.3\"` stays untracked, because `:` is not a name character). A scope (`@scope/name`) and an unscoped name both match. The value must be `X.Y.Z` with an optional prerelease, immediately followed by the closing `\"`, so build metadata (`@1.2.3+build.5`) is not half-read as `1.2.3`, and dist-tags (`@latest`) and ranges (`@^1`) stay untracked: they do not pin anything. The fixture in test/custom-managers.mjs covers each of these. No `versioningTemplate` beyond `npm`, the versioning the npm datasource orders releases by. Under the fleet's `rangeStrategy: pin` an exact version is already pinned, so nothing is rewritten on the first run. The bump keeps the fleet's 3-day npm soak, but the packageRule above takes it out of the automerge bundle for review.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.mcp\\.json$/"],
+      "matchStrings": [
+        "\"(?<depName>@?[a-z0-9][-a-z0-9._]*(?:/[a-z0-9][-a-z0-9._]*)?)@(?<currentValue>\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)\""
+      ],
+      "datasourceTemplate": "npm",
+      "versioningTemplate": "npm"
+    }
   ]
 }

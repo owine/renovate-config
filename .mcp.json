@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "rcd": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@renovate-config-debugger/cli@0.5.2",
+        "mcp"
+      ],
+      "env": {}
+    }
+  }
+}
