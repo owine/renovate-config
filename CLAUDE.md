@@ -37,6 +37,16 @@ renovate-config-validator --strict renovate.json default.json automerge.json \
   node.json python.json go.json docker.json mcp.json alpine.json home-assistant.json
 ```
 
+`.mcp.json` registers `rcd` (secustor/renovate-config-debugger), a debugging
+aid, not a test. Its `simulate`/`compare_simulations` answer which rules
+match a dependency and what an edit changes for it. To try a preset edit,
+pass it as a consumer config (`extends: ["github>owine/renovate-config"]`
+plus the edited preset). The `extends` is fetched from `main`; strip
+`description` first, since it changes no behavior. It cannot see what
+happens after rule matching: branch splitting, mixed-branch commit types,
+soak and automerge timing. Those stay with `test/*.mjs`. Renovate bumps
+its pin through `renovate.json`'s `.mcp.json` manager.
+
 ## Everything here is live on merge
 
 Consumers resolve presets and `release-drafter.yml` from the default branch,

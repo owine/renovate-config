@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Behavior tests for default.json's three customManagers and python.json's
-// `uv python install` manager.
+// Behavior tests for default.json's three customManagers, python.json's
+// `uv python install` manager, and this repo's own `.mcp.json` manager
+// (renovate.json).
 //
 // WHY THIS EXISTS: CI's other gate, `renovate-config-validator --strict`, is a
 // SCHEMA check. It cannot tell a working regex from a broken one — every
@@ -76,6 +77,7 @@ const managers = {
   runners: { file: 'default.json', index: 1, marker: 'Make runner labels visible where they are NOT a literal' },
   actionlint: { file: 'default.json', index: 2, marker: 'Track the npm `@kjanat/actionlint@X.Y.Z` strings' },
   uvPython: { file: 'python.json', index: 0, marker: 'Track `uv python install' },
+  mcpJson: { file: 'renovate.json', index: 0, marker: 'Track the npm versions pinned in `.mcp.json`' },
 };
 
 for (const [name, m] of Object.entries(managers)) {
@@ -108,6 +110,7 @@ const NODE = (depName, currentValue) => ({
 const RUNNER = (depName, currentValue) => ({ depName, currentValue, datasource: 'github-runners' });
 const PYTHON = (currentValue) => ({ depName: 'python', currentValue, datasource: 'python-version', versioning: 'npm' });
 const ACTIONLINT = (currentValue) => ({ depName: '@kjanat/actionlint', currentValue, datasource: 'npm', versioning: 'npm' });
+const NPM = (depName, currentValue) => ({ depName, currentValue, datasource: 'npm', versioning: 'npm' });
 
 const cases = [
   {
@@ -229,6 +232,30 @@ const cases = [
     expect: [PYTHON('3.14'), PYTHON('3.14.8'), PYTHON('3.13'), PYTHON('3.12')],
     replace: { depIndex: 2, newValue: '3.15', from: 'install --default 3.13 && uv sync', to: 'install --default 3.15 && uv sync' },
   },
+  {
+    manager: 'mcpJson',
+    fixture: 'mcp-npx-pins.json',
+    packageFile: '.mcp.json',
+    why: 'scoped, unscoped and prerelease X.Y.Z pins extract; unpinned, dist-tag, range, build metadata and a URL do not',
+    expect: [
+      NPM('@renovate-config-debugger/cli', '0.5.2'),
+      NPM('some-mcp-server', '1.4.0'),
+      NPM('@example/beta-mcp', '2.0.0-rc.1'),
+    ],
+    replace: { depIndex: 0, newValue: '0.6.0', from: '"@renovate-config-debugger/cli@0.5.2"', to: '"@renovate-config-debugger/cli@0.6.0"' },
+  },
+  {
+    manager: 'mcpJson',
+    fixture: 'mcp-npx-pins.json',
+    packageFile: '.mcp.json',
+    why: 'an unscoped pin is rewritten inside its quotes',
+    expect: [
+      NPM('@renovate-config-debugger/cli', '0.5.2'),
+      NPM('some-mcp-server', '1.4.0'),
+      NPM('@example/beta-mcp', '2.0.0-rc.1'),
+    ],
+    replace: { depIndex: 1, newValue: '1.5.0', from: '"some-mcp-server@1.4.0"', to: '"some-mcp-server@1.5.0"' },
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -327,12 +354,21 @@ const extraPaths = {
       'package.json',
     ],
   },
+  mcpJson: {
+    // Claude Code reads project-scope servers from the root file only.
+    // `base: false`: this manager reads no workflow, so the shared workflow
+    // lists below do not apply to it.
+    base: false,
+    shouldMatch: ['.mcp.json'],
+    shouldNot: ['sub/.mcp.json', 'mcp.json', '.mcp.json.bak', 'test/fixtures/mcp-npx-pins.json', '.github/workflows/ci.yml'],
+  },
 };
 for (const [name, m] of Object.entries(managers)) {
   const label = `${name} managerFilePatterns`;
   const matches = (f) => getMatchingFiles({ manager: name, managerFilePatterns: m.config.managerFilePatterns }, [f]).length === 1;
-  const shouldMatch = ['.github/workflows/ci.yml', '.github/workflows/release.yaml', ...(extraPaths[name]?.shouldMatch ?? [])];
-  const shouldNot = ['.github/actions/setup/action.yml', '.github/workflows/nested/ci.yml', 'docs/ci.yml', ...(extraPaths[name]?.shouldNot ?? [])];
+  const base = extraPaths[name]?.base !== false;
+  const shouldMatch = [...(base ? ['.github/workflows/ci.yml', '.github/workflows/release.yaml'] : []), ...(extraPaths[name]?.shouldMatch ?? [])];
+  const shouldNot = [...(base ? ['.github/actions/setup/action.yml', '.github/workflows/nested/ci.yml', 'docs/ci.yml'] : []), ...(extraPaths[name]?.shouldNot ?? [])];
   const wrong = [
     ...shouldMatch.filter((f) => !matches(f)).map((f) => `should match but does not: ${f}`),
     ...shouldNot.filter((f) => matches(f)).map((f) => `should NOT match but does: ${f}`),
