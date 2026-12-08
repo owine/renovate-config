@@ -19,7 +19,7 @@ jobs:
     # User=12021 in the image would block actions/checkout writing the
     # workspace, so run the job container as root.
     container:
-      image: ghcr.io/renovatebot/renovate:45.19.0@sha256:b67ab160f2a7644924de421240ab488f04d827b8fd2ebe56b5c0043755026bf4
+      image: ghcr.io/renovatebot/renovate:45.20.5@sha256:e9ce973faa800f825bdcca8ec2cf6a1bee304f81548a7e014d54bb7959dd0aee
       options: --user root
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
