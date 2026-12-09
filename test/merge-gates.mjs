@@ -60,6 +60,9 @@ const { classifyRelease } = await load('workers/repository/process/lookup/update
 const { generateBranchConfig } = await load('workers/repository/updates/generate.js');
 const { checkMinimumReleaseAge } = await load('util/minimum-release-age.js');
 const { getPlatformPrOptions } = await load('workers/repository/update/pr/index.js');
+const { shouldReuseExistingBranch } = await load('workers/repository/update/branch/reuse.js');
+const { setPlatformApi } = await load('modules/platform/index.js');
+const { LocalFs } = await load('modules/platform/local/scm.js');
 const { init } = await load('logger/index.js');
 await init();
 
@@ -143,6 +146,8 @@ const groups = [
   { group: 'go toolchain', chain: 'labelprint', members: [[goToolchain, 'none'], [image('golang'), 'none']] },
 ];
 const asUpgrade = (cfg, dep, group) => ({ ...cfg, ...dep, branchName: `renovate/${group.replace(' ', '-')}`, newVersion: '9.9.9', updateType: 'patch' });
+// Every branch config the loop below builds, for the rebase checks after it.
+const builtBranches = [];
 
 for (const g of groups) {
   checks++;
@@ -156,6 +161,9 @@ for (const g of groups) {
     const typed = await applyPackageRules({ ...cfg, ...dep, updateType: 'patch' });
     if (typed.groupName !== g.group) wrong.push(`${dep.manager} ${dep.depName}: groupName ${JSON.stringify(typed.groupName)}`);
     if (typed.platformAutomerge !== false) wrong.push(`${dep.manager} ${dep.depName}: platformAutomerge ${typed.platformAutomerge}`);
+    // Checked per member as well: generateBranchConfig takes it from the lead,
+    // and pnpm never leads in the sort, so the branch checks below can't see it.
+    if (typed.rebaseWhen !== 'conflicted') wrong.push(`${dep.manager} ${dep.depName}: rebaseWhen ${typed.rebaseWhen} (see the rebase checks below)`);
     upgrades.push(asUpgrade(typed, dep, g.group));
   }
   // generateBranchConfig takes platformAutomerge from whichever upgrade sorts
@@ -164,11 +172,26 @@ for (const g of groups) {
     const lead = [upgrades[i], ...upgrades.filter((_, j) => j !== i)].map((u) => ({ ...u }));
     const branch = generateBranchConfig(lead);
     const who = `${branch.upgrades[0].manager} ${branch.upgrades[0].depName}`;
+    // generateBranchConfig re-sorts, so two leads can build the same branch.
+    const label = `${g.group} (${g.chain}) led by ${who}`;
+    if (!builtBranches.some((b) => b.label === label)) builtBranches.push({ label, branch });
     const want = g.automerge ?? true;
     if (branch.automerge !== want) wrong.push(`led by ${who}: branch automerge ${branch.automerge}, want ${want}`);
     if (getPlatformPrOptions(branch).usePlatformAutomerge) wrong.push(`led by ${who}: GitHub-native auto-merge would be armed; it ignores renovate/stability-days`);
   }
   if (wrong.length) fail(name, wrong.join('\n'));
+  else ok(name);
+}
+{
+  // @types/node MAJORS join toolchain-versions (node.json) and can lead that
+  // major branch, so they must carry the same rebaseWhen as the runtime members.
+  checks++;
+  const name = 'toolchain-versions: an @types/node major joins with rebaseWhen conflicted';
+  const cfg = consumerConfig(chains['youth-activity-scheduler']);
+  const dep = { manager: 'npm', depType: 'devDependencies', depName: '@types/node', packageName: '@types/node', datasource: 'npm', packageFile: 'package.json' };
+  const typed = await applyPackageRules({ ...cfg, ...dep, updateType: 'major' });
+  if (typed.groupName !== 'toolchain-versions' || typed.rebaseWhen !== 'conflicted')
+    fail(name, `groupName ${JSON.stringify(typed.groupName)}, rebaseWhen ${typed.rebaseWhen}`);
   else ok(name);
 }
 {
@@ -183,6 +206,61 @@ for (const g of groups) {
   const branch = generateBranchConfig([{ ...typed, ...dep, branchName: 'renovate/vite', newVersion: '9.9.9', updateType: 'minor' }]);
   if (branch.automerge !== true || !getPlatformPrOptions(branch).usePlatformAutomerge)
     fail(name, `automerge ${branch.automerge}, usePlatformAutomerge ${getPlatformPrOptions(branch).usePlatformAutomerge}`);
+  else ok(name);
+  builtBranches.push({ label: 'control: vite (GitHub-native auto-merge)', branch, control: true });
+}
+
+// ---------------------------------------------------------------------------
+// Behind main but not conflicted: Renovate keeps the branch, so it can merge
+//
+// Renovate automerges a PR only on a run that pushes NOTHING to its branch
+// (update/branch/index.ts: `config.ignoreTests === true || !commitSha`). Under
+// `rebaseWhen: auto` with automerge on, that resolves to `behind-base-branch`:
+// a branch behind main is rebased, CI restarts, and the merge waits for a
+// later run. GitHub-native auto-merge never waited, because GitHub merged on
+// green right away. With it off, these groups merge only on a run where main
+// has not moved since the branch was last pushed, and the other PRs that GitHub
+// merges minutes after every run keep moving main. house-manager #808,
+// youth-activity-scheduler #810 and unifi-protect-mcp #413 (pnpm 12.27.0,
+// 2026-12-09) sat green with the soak passed, 1-3 commits behind main.
+// `rebaseWhen: conflicted` keeps the branch. Every consumer ruleset has
+// `strict_required_status_checks_policy: false`, so GitHub accepts the merge
+// from behind. A real conflict still rebases.
+//
+// This drives Renovate's own reuse decision over a stubbed SCM.
+// ---------------------------------------------------------------------------
+let scmState = { behind: false, conflicted: false };
+Object.assign(LocalFs.prototype, {
+  branchExists: async () => true,
+  isBranchBehindBase: async () => scmState.behind,
+  isBranchModified: async () => false,
+  isBranchConflicted: async () => scmState.conflicted,
+});
+setPlatformApi('local');
+const reuse = async (branch, state) => {
+  scmState = state;
+  return (await shouldReuseExistingBranch({ ...branch, baseBranch: 'main' }, null)).reuseExistingBranch;
+};
+if (builtBranches.filter((b) => !b.control).length < groups.length) bindFail(`Expected at least ${groups.length} runtime-group branch configs, got ${builtBranches.length}; the group loop changed.`);
+for (const { label, branch, control } of builtBranches) {
+  checks++;
+  const wrong = [];
+  const behind = await reuse(branch, { behind: true, conflicted: false });
+  // Conflict alone, branch otherwise current, so being behind can't be what triggers the rebase.
+  const conflicted = await reuse(branch, { behind: false, conflicted: true });
+  if (control) {
+    // Without this the checks below could pass on a stub that never reports "behind".
+    const name = `${label}: a behind branch is rebased (GitHub merges it anyway)`;
+    if (behind !== false) wrong.push(`behind main: reuseExistingBranch ${behind}, want false (rebase)`);
+    if (wrong.length) fail(name, wrong.join('\n'));
+    else ok(name);
+    continue;
+  }
+  const name = `${label}: behind main is kept for Renovate to merge, a conflict still rebases`;
+  if (branch.rebaseWhen !== 'conflicted') wrong.push(`branch rebaseWhen ${JSON.stringify(branch.rebaseWhen)}, want "conflicted"`);
+  if (behind !== true) wrong.push('behind main: Renovate would rebase it, push a commit, and skip the merge this run');
+  if (conflicted !== false) wrong.push(`conflicted: reuseExistingBranch ${conflicted}, want false (rebase)`);
+  if (wrong.length) fail(name, wrong.join('\n'));
   else ok(name);
 }
 
