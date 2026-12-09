@@ -133,9 +133,10 @@ a rule turns it off. It asserts two invariants over every preset rule: no
 must skip the soak filter at lookup (pnpm excepted) and carry
 `platformAutomerge: false`. With each member put first in turn, the generated
 branch must never arm GitHub auto-merge. A control group must still arm it.
-Every member must also carry `rebaseWhen: conflicted`. The generated branch,
+Every member, an `@types/node` major included, must also carry
+`rebaseWhen: conflicted`. The generated branch,
 run through Renovate's own reuse decision over a stubbed SCM, must be kept when
-it is behind `main` and rebased when it conflicts, and the control's branch
+it is behind `main` and rebased on a conflict alone, and the control's branch
 must still be rebased when behind. Finally it replays Node 26.14.0's real timeline (the image pushed a day after
 the release) and expects one branch and a pending `stability-days` until all
 members have soaked.

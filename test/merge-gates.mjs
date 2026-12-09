@@ -183,6 +183,18 @@ for (const g of groups) {
   else ok(name);
 }
 {
+  // @types/node MAJORS join toolchain-versions (node.json) and can lead that
+  // major branch, so they must carry the same rebaseWhen as the runtime members.
+  checks++;
+  const name = 'toolchain-versions: an @types/node major joins with rebaseWhen conflicted';
+  const cfg = consumerConfig(chains['youth-activity-scheduler']);
+  const dep = { manager: 'npm', depType: 'devDependencies', depName: '@types/node', packageName: '@types/node', datasource: 'npm', packageFile: 'package.json' };
+  const typed = await applyPackageRules({ ...cfg, ...dep, updateType: 'major' });
+  if (typed.groupName !== 'toolchain-versions' || typed.rebaseWhen !== 'conflicted')
+    fail(name, `groupName ${JSON.stringify(typed.groupName)}, rebaseWhen ${typed.rebaseWhen}`);
+  else ok(name);
+}
+{
   // Control: the defaults really arm GitHub auto-merge, and everything else
   // keeps it. Without this, the checks above would pass on a config that
   // never had platformAutomerge on at all.
@@ -234,7 +246,8 @@ for (const { label, branch, control } of builtBranches) {
   checks++;
   const wrong = [];
   const behind = await reuse(branch, { behind: true, conflicted: false });
-  const conflicted = await reuse(branch, { behind: true, conflicted: true });
+  // Conflict alone, branch otherwise current, so being behind can't be what triggers the rebase.
+  const conflicted = await reuse(branch, { behind: false, conflicted: true });
   if (control) {
     // Without this the checks below could pass on a stub that never reports "behind".
     const name = `${label}: a behind branch is rebased (GitHub merges it anyway)`;
