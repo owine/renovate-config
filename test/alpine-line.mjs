@@ -317,7 +317,7 @@ const proposals =async (cfg, dep, tags, ages = {}) => {
   const c = await applyPackageRules({ ...cfg, ...dep });
   const versioning = getVersioning(c.versioning);
   const compareValue = matchVersionCompatibility(c)?.compareValue ?? c.currentValue;
-  const releases = tags.map((t) => t.replace('*', '')).map((version) => ({ version, releaseTimestamp: new Date(Date.now() - (ages[version] ?? 30) * DAY).toISOString() }));
+  const releases = tags.map((t) => t.replace(/^\*/, '')).map((version) => ({ version, releaseTimestamp: new Date(Date.now() - (ages[version] ?? 30) * DAY).toISOString() }));
   const usable = filterVersions(c, compareValue, null, releases.filter((r) => versioning.isVersion(r.version)), versioning).filter((r) => versioning.isCompatible(r.version, compareValue));
   const out = [];
   for (const [bucket, rs] of Object.entries(groupReleasesIntoBuckets(c, compareValue, usable, versioning))) {
