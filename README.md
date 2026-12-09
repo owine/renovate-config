@@ -1145,20 +1145,38 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
     `UV_PYTHON_PREFERENCE=only-system`) in every stage that runs uv. Without it,
     a pin the base image can't satisfy silently downloads a uv-managed
     interpreter, which a non-root runtime user can't reach, instead of failing
-    the build. youth-activity-scheduler sets neither (2026-10-19).
+    the build.
   - **mypy:** in an exact-pin repo, don't set `[tool.mypy] python_version`.
     mypy infers it from the interpreter it runs under, which is the pinned one,
     and a hard-coded value is a second pin Renovate doesn't bump
     (owine/trip-tracker #319). In a floor-only repo (`requires-python =
     ">=3.14"`), pinning it to the floor is correct: it checks that you don't
     use syntax newer than the floor.
-  - **CI:** prefer not passing a version at all. `uv sync` provisions from an
-    exact `requires-python`, and a bare `uv python install` reads
-    `.python-version`. If a workflow does pass one, `uv python install 3.14` /
-    `"3.14.8"` (one bare version) and setup-python's `python-version:` are
-    tracked and ride the group, keeping their precision (`3.14` → `3.15`).
-    Lists (`install 3.13 3.14`), `3.14t`, `cpython@…`, matrix expressions, and
-    setup-uv's `python-version:` input are not.
+  - **CI: take the interpreter from `actions/setup-python`, not from uv.**
+    uv installs only the CPython builds its own release lists, so
+    `uv python install` (or `uv sync` provisioning) waits for a uv release
+    after python-build-standalone ships the build. uv releases have come up to
+    9 days apart, longer than the 3-day patch soak. For 3.15.3, the image came
+    out 2026-12-08, setup-python's build 12-09 00:44Z, and no uv release by
+    12-09 15:00Z. The `python runtime` PR then fails CI with `No interpreter
+    found for Python X.Y.Z in managed installations` (trip-tracker #442,
+    youth-activity-scheduler #808). Since runtime groups don't rebase when
+    `main` moves (see "Renovate, not GitHub, merges the runtime groups"),
+    nothing re-runs it. Set CI up the way the Dockerfile is set up: job `env`
+    `UV_PYTHON_PREFERENCE: only-system` and `UV_PYTHON_DOWNLOADS: never`,
+    `actions/setup-python` with `python-version-file:` pointing at the file
+    Renovate bumps, and no `uv python install`. For an exact `requires-python`
+    that file is `pyproject.toml` (setup-python reads `==X.Y.Z` as `X.Y.Z`).
+    Otherwise it is `.python-version`: a floor like `>=3.14` would resolve to
+    the newest Python. `python-version-file` is not a dependency, so the pin
+    lives in one place. setup-python itself rides `github-actions-setup`. One
+    gap remains: a Renovate run between the image push and setup-python's build
+    (about 5h for 3.15.3) still opens a red PR, and it needs one CI re-run.
+    Literal versions are still tracked and ride the group, keeping their
+    precision (`3.14` → `3.15`): `uv python install 3.14` / `"3.14.8"` (one
+    bare version) and setup-python's `python-version:`. Lists
+    (`install 3.13 3.14`), `3.14t`, `cpython@…`, matrix expressions, and
+    setup-uv's `python-version:` input are not tracked.
   - **`.python-version` repos:** pyenv's manager looks the version up as a
     Docker Hub tag, so it soaks on the re-pushed `tag_last_pushed` clock. A
     re-push only makes a release look younger, so a patch can wait longer than
