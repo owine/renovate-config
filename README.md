@@ -133,7 +133,10 @@ a rule turns it off. It asserts two invariants over every preset rule: no
 must skip the soak filter at lookup (pnpm excepted) and carry
 `platformAutomerge: false`. With each member put first in turn, the generated
 branch must never arm GitHub auto-merge. A control group must still arm it.
-Finally it replays Node 26.14.0's real timeline (the image pushed a day after
+Every member must also carry `rebaseWhen: conflicted`. The generated branch,
+run through Renovate's own reuse decision over a stubbed SCM, must be kept when
+it is behind `main` and rebased when it conflicts, and the control's branch
+must still be rebased when behind. Finally it replays Node 26.14.0's real timeline (the image pushed a day after
 the release) and expects one branch and a pending `stability-days` until all
 members have soaked.
 
@@ -914,7 +917,17 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   `needs-review`, and GitHub merged it 2 minutes after that. So these three
   groups set `platformAutomerge: false`: Renovate merges them itself, deciding
   `automerge` again and reading every status on each run. The cost is that they
-  land on Renovate's next run after CI passes, not the instant CI does. Every
+  land on Renovate's next run after CI passes, not the instant CI does. They
+  also set `rebaseWhen: conflicted`. Renovate merges a PR only on a run that
+  pushes nothing to its branch, and the default `auto` with automerge on
+  resolves to `behind-base-branch`. The PRs GitHub merges right after each run
+  leave these branches behind `main`, so every run rebased them, restarted
+  CI, and skipped the merge (house-manager #808, youth-activity-scheduler #810,
+  unifi-protect-mcp #413: green, soaked, unmerged). No consumer ruleset
+  requires up-to-date branches, so a behind branch now merges as it is, and a
+  real conflict still rebases. The trade-off: a red runtime PR is no longer
+  re-tested when `main` moves. Re-run its CI, or tick its rebase checkbox, once
+  the cause is fixed (for example, uv not yet listing a new Python patch). Every
   other group keeps the native merge. In `toolchain-versions`, `none` covers
   only Node's members. pnpm stays `strict`: it ships every 1-3 days, so under
   `none` each release would restart the branch's soak, and under `strict` it
