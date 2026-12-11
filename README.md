@@ -138,8 +138,11 @@ Every member, an `@types/node` major included, must also carry
 run through Renovate's own reuse decision over a stubbed SCM, must be kept when
 it is behind `main` and rebased on a conflict alone, and the control's branch
 must still be rebased when behind. Finally it replays Node 26.14.0's real timeline (the image pushed a day after
-the release) and expects one branch and a pending `stability-days` until all
-members have soaked.
+the release) and 26.15.0's (the image re-pushed two days after it). It expects
+one branch, with `stability-days` pending until the Node release and pnpm have
+soaked, however recently Docker Hub re-pushed the image. It also pins which
+member carries the soak: `.nvmrc` and `engines` do, the Dockerfile `node`
+image is exempt, and a compose `node` image or a look-alike keeps it.
 
 `test/release-drafter.mjs` closes the loop on the consumer side: it checks that
 the shared `release-drafter.yml` shows every commit type the presets release
@@ -932,8 +935,14 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   other group keeps the native merge. In `toolchain-versions`, `none` covers
   only Node's members. pnpm stays `strict`: it ships every 1-3 days, so under
   `none` each release would restart the branch's soak, and under `strict` it
-  takes its newest soaked release instead. Remaining gap: an image pushed more
-  than 3 days after its release still splits. `test/merge-gates.mjs` guards all
+  takes its newest soaked release instead. The Dockerfile `node` image is
+  exempt from the soak, like the `python` and `golang` images: Docker Hub
+  re-dates official images on every base rebuild, and `node:26.15.0-alpine3.25`
+  was re-pushed two days after Node 26.15.0, which held youth-activity-scheduler
+  #810 and house-manager #808 until 2026-12-12. `.nvmrc` and `engines.node` carry
+  the soak, so a consumer with a Dockerfile `node` image needs one of them.
+  Remaining gap: an image pushed more than 3 days after its release still
+  splits. `test/merge-gates.mjs` guards all
   of this.
 
 - **A base image in a global `ARG` works with no preset rule.** Renovate's
@@ -1116,8 +1125,8 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   still isolate the major onto its own branch, and `default.json`'s major rule
   still applies the 7-day soak, `automerge: false`, and
   `major-update`/`needs-review`. Grouping decides who shares the branch, not how
-  it's reviewed. (For Python, the 7 days rides the `python-version` half; the
-  image is exempt, as described above.)
+  it's reviewed. (For Node, Python and Go, the 7 days rides the version-file
+  half; the Dockerfile image is exempt, as described above.)
 
   **For Python the minor is the major.** CPython never ships 3 → 4, so the
   X.Y release is the one that removes deprecations and changes the ABI tag

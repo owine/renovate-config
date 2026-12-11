@@ -282,7 +282,13 @@ const toolchainMembers = [
 ];
 const timeline = [
   { why: 'release day, image not pushed yet; pnpm\'s only candidate still soaking waits off the branch', ages: { node: 0.5, pnpm: 1, image: null }, kept: 2, stability: 'yellow', automerge: { 'youth-activity-scheduler': true, 'doc-scanner (:alpine)': true } },
-  { why: '.nvmrc soaked, image pushed a day later (2026-12-03)', ages: { node: 3.1, pnpm: 4, image: 2 }, kept: 4, stability: 'yellow', automerge: { 'youth-activity-scheduler': true, 'doc-scanner (:alpine)': false } },
+  { why: 'image pushed, .nvmrc still soaking: the Node release holds the merge, not the image', ages: { node: 2, pnpm: 4, image: 1.5 }, kept: 4, stability: 'yellow', automerge: { 'youth-activity-scheduler': true, 'doc-scanner (:alpine)': false } },
+  { why: '.nvmrc soaked, image pushed a day later (2026-12-03): the exempt image does not restart the soak', ages: { node: 3.1, pnpm: 4, image: 2 }, kept: 4, stability: 'green', automerge: { 'youth-activity-scheduler': true, 'doc-scanner (:alpine)': false } },
+  // Node 26.15.0 shipped 2026-12-07; Docker Hub re-pushed node:26.15.0-alpine3.25
+  // on 2026-12-09 20:05Z, and pnpm 12.28.0 was published 2026-12-07 21:14Z. A run
+  // at 2026-12-10 22:00Z. Before the image exemption this stayed yellow until
+  // 2026-12-12 20:05Z (youth-activity-scheduler #810, house-manager #808).
+  { why: 'Node 26.15.0, image re-pushed 2 days after the release (2026-12-10)', ages: { node: 3.9, pnpm: 3.03, image: 1.08 }, kept: 4, stability: 'green', automerge: { 'youth-activity-scheduler': true, 'doc-scanner (:alpine)': false } },
   { why: 'every member soaked (2026-12-04)', ages: { node: 4.3, pnpm: 5, image: 3.2 }, kept: 4, stability: 'green', automerge: { 'youth-activity-scheduler': true, 'doc-scanner (:alpine)': false } },
 ];
 for (const chain of ['youth-activity-scheduler', 'doc-scanner (:alpine)']) {
@@ -315,6 +321,43 @@ for (const chain of ['youth-activity-scheduler', 'doc-scanner (:alpine)']) {
     const renovateMerges = branch.automerge && stability === 'green';
     if (wrong.length) fail(name, wrong.join('\n'));
     else ok(`${name} (${branch.upgrades.length} members, stability-days ${stability}, ${renovateMerges ? 'Renovate merges' : 'waits'})`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Which Node member carries the soak
+//
+// Docker Hub dates a tag by `tag_last_pushed`, the LATEST push, and re-pushes
+// official images on every base rebuild, so the image's age measures rebuild
+// churn, not the Node release. node.json exempts the Dockerfile image, as
+// python.json and go.json do theirs; .nvmrc and engines (node-version, dated by
+// Node's release list) keep the fleet soak, and with it the 7 days on a major.
+// ---------------------------------------------------------------------------
+// Rounded: this file starts from Renovate's option defaults, whose
+// minimumReleaseAgeBuffer adds minutes on top of the configured days.
+const soakDays = (res) => Math.round(checkMinimumReleaseAge(res, new Date().toISOString()).minimumReleaseAgeMs / DAY);
+const composeNode = { manager: 'docker-compose', depName: 'node', packageName: 'node', datasource: 'docker', packageFile: 'compose.yaml' };
+const nodeSoaks = [
+  { dep: nvmrc, updateType: 'patch', days: 3, why: '.nvmrc carries the soak (Node release date)' },
+  { dep: nvmrc, updateType: 'major', days: 7, why: '.nvmrc carries the 7-day major soak' },
+  { dep: engines, updateType: 'minor', days: 3, why: 'engines.node carries the soak' },
+  { dep: image('node'), updateType: 'patch', days: 0, why: 'the Dockerfile node image is exempt (Docker Hub re-dates it)' },
+  { dep: image('node'), updateType: 'minor', days: 0, why: 'exempt on a minor too' },
+  { dep: image('node'), updateType: 'major', days: 0, why: 'exempt on a major: .nvmrc carries the 7 days' },
+  { dep: image('docker.io/library/node'), updateType: 'patch', days: 0, why: 'the qualified spelling is exempt too' },
+  { dep: composeNode, updateType: 'patch', days: 3, why: 'a node image outside a Dockerfile keeps the soak' },
+  { dep: image('nodered/node-red'), updateType: 'patch', days: 3, why: 'a look-alike image keeps the soak' },
+  { dep: pnpmPm, updateType: 'patch', days: 3, why: 'pnpm keeps the soak' },
+];
+for (const chain of ['youth-activity-scheduler', 'doc-scanner (:alpine)']) {
+  const cfg = consumerConfig(chains[chain]);
+  for (const s of nodeSoaks) {
+    checks++;
+    const name = `toolchain-versions soak (${chain}): ${s.dep.manager} ${s.dep.depName} (${s.updateType}) — ${s.why}`;
+    const res = await applyPackageRules({ ...cfg, ...s.dep, updateType: s.updateType });
+    const days = soakDays(res);
+    if (days !== s.days) fail(name, `expected ${s.days} days, got ${days} (minimumReleaseAge ${JSON.stringify(res.minimumReleaseAge)})`);
+    else ok(name);
   }
 }
 
