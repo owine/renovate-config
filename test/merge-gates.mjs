@@ -333,9 +333,10 @@ for (const chain of ['youth-activity-scheduler', 'doc-scanner (:alpine)']) {
 // python.json and go.json do theirs; .nvmrc and engines (node-version, dated by
 // Node's release list) keep the fleet soak, and with it the 7 days on a major.
 // ---------------------------------------------------------------------------
-// Rounded: this file starts from Renovate's option defaults, whose
-// minimumReleaseAgeBuffer adds minutes on top of the configured days.
-const soakDays = (res) => Math.round(checkMinimumReleaseAge(res, new Date().toISOString()).minimumReleaseAgeMs / DAY);
+// Exact, not rounded, so a soak of a few minutes or hours can't pass as 0. The
+// buffer is nulled: this file starts from Renovate's option defaults, whose
+// minimumReleaseAgeBuffer adds minutes on top of any non-zero soak.
+const soakDays = (res) => checkMinimumReleaseAge({ ...res, minimumReleaseAgeBuffer: null }, new Date().toISOString()).minimumReleaseAgeMs / DAY;
 const composeNode = { manager: 'docker-compose', depName: 'node', packageName: 'node', datasource: 'docker', packageFile: 'compose.yaml' };
 const nodeSoaks = [
   { dep: nvmrc, updateType: 'patch', days: 3, why: '.nvmrc carries the soak (Node release date)' },
