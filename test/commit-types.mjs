@@ -258,7 +258,7 @@ const consumers = [
       { why: 'FROM python', u: { manager: 'dockerfile', depName: 'python', datasource: 'docker', packageFile: 'Dockerfile', updateType: 'patch' }, group: 'python runtime', type: 'deps' },
       // python runtime is typed `deps:` by python.json, so its workflow members
       // cannot retype a CPython bump of the shipped image `ci:`.
-      { why: '.python-version (pyenv)', u: { manager: 'pyenv', depName: 'python', datasource: 'docker', packageFile: '.python-version', updateType: 'patch' }, group: 'python runtime', type: 'deps' },
+      { why: '.python-version (python.json customManager; pyenv is off)', u: { manager: 'regex', depName: 'python', datasource: 'python-version', depType: 'python-version-file', packageFile: '.python-version', updateType: 'patch' }, group: 'python runtime', type: 'deps' },
       { why: '`uv python install X.Y` in a workflow (python.json customManager, path-typed ci: by default.json)', u: { manager: 'regex', depName: 'python', datasource: 'python-version', depType: 'uv-python-install', packageFile: WF, updateType: 'minor' }, group: 'python runtime', type: 'deps' },
       { why: 'setup-python `python-version:` literal (uses-with; real packageName actions/python-versions)', u: { manager: 'github-actions', depName: 'python', packageName: 'actions/python-versions', datasource: 'github-releases', depType: 'uses-with', packageFile: WF, updateType: 'patch' }, group: 'python runtime', type: 'deps' },
       // go toolchain is typed `deps:` by go.json for the same reason: setup-go's

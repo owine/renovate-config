@@ -234,6 +234,7 @@ const consumers = {
   'trip-tracker': ['automerge.json', 'python.json', 'docker.json'],
   'youth-activity-scheduler': ['automerge.json', 'node.json', 'python.json', 'docker.json'],
   'claude-terminal-home-assistant': ['automerge.json', 'python.json', 'docker.json', 'alpine.json', 'node.json', 'home-assistant.json'],
+  'owine-site': ['automerge.json', 'python.json'],
 };
 const consumerConfig = (files) => ({
   ...consumer,
@@ -241,9 +242,10 @@ const consumerConfig = (files) => ({
 });
 const pyprojectDep = { manager: 'pep621', depType: 'requires-python', depName: 'python', packageName: 'python', datasource: 'python-version' };
 const imageDep = (depName) => ({ manager: 'dockerfile', depName, packageName: depName, datasource: 'docker' });
-// pyenv looks `.python-version` up as a Docker Hub tag: datasource docker,
-// the same as the image. Only `matchManagers` can tell them apart.
-const pyenvDep = { manager: 'pyenv', depName: 'python', packageName: 'python', datasource: 'docker' };
+// python.json's `.python-version` customManager. Not Renovate's pyenv manager,
+// which looks the file up as a Docker Hub tag and so soaked on the re-pushed
+// tag_last_pushed clock (python.json turns it off; checked below).
+const versionFileDep = { manager: 'regex', depType: 'python-version-file', depName: 'python', packageName: 'python', datasource: 'python-version', packageFile: '.python-version' };
 // python.json's `uv python install` customManager, and Renovate's native
 // extraction of setup-python's `python-version:` input.
 const workflowDep = { manager: 'regex', depType: 'uv-python-install', depName: 'python', packageName: 'python', datasource: 'python-version', packageFile: '.github/workflows/ci.yml' };
@@ -260,8 +262,8 @@ const soaks = [
   { dep: imageDep('python'), updateType: 'major', days: 0, why: 'the python image is exempt for a major too (the pyproject half carries the 7 days)' },
   { dep: imageDep('docker.io/library/python'), updateType: 'patch', days: 0, why: 'the fully-qualified spelling is exempt too' },
   { dep: imageDep('python-slim'), updateType: 'patch', days: 3, why: 'a look-alike image keeps the soak' },
-  { dep: pyenvDep, updateType: 'patch', days: 3, why: '.python-version keeps the soak: the exemption is Dockerfile-only, though pyenv is datasource docker too (youth-activity-scheduler)' },
-  { dep: pyenvDep, updateType: 'major', days: 7, why: '.python-version keeps the 7-day major soak' },
+  { dep: versionFileDep, updateType: 'patch', days: 3, why: '.python-version soaks on the python-version clock (CPython release date)' },
+  { dep: versionFileDep, updateType: 'major', days: 7, why: '.python-version keeps the 7-day major soak' },
   { dep: workflowDep, updateType: 'patch', days: 3, why: 'the `uv python install` line soaks on the python-version clock, like requires-python' },
   { dep: { ...imageDep('python'), manager: 'docker-compose' }, updateType: 'patch', days: 3, why: 'a python image outside a Dockerfile keeps the soak' },
   { dep: imageDep('postgres'), updateType: 'patch', days: 3, why: 'every other image keeps the soak' },
@@ -281,7 +283,7 @@ for (const s of soaks) {
   checks++;
   const name = 'soak: internalChecksFilter is relaxed for the python runtime group only';
   const wrong = [];
-  for (const dep of [pyprojectDep, imageDep('python'), imageDep('docker.io/library/python'), pyenvDep, workflowDep, setupPythonDep]) {
+  for (const dep of [pyprojectDep, imageDep('python'), imageDep('docker.io/library/python'), versionFileDep, workflowDep, setupPythonDep]) {
     const res = await applyPackageRules({ ...consumer, ...dep });
     if (res.internalChecksFilter !== 'none') wrong.push(`${dep.manager} ${dep.depName}: ${res.internalChecksFilter}`);
   }
@@ -350,24 +352,24 @@ for (const t of timelines) {
 }
 
 // The `.python-version` + Dockerfile shape (owine/youth-activity-scheduler,
-// whose `requires-python` is a disabled floor). Both halves are datasource
-// docker, so before the exemption was scoped to the dockerfile manager NEITHER
-// carried a soak and stability-days went green on a day-old release.
-// `.python-version` is now aged by Docker Hub's re-pushed tag, which can only
-// make a release look younger: the soak can run long, never short.
-const pyenvTimelines = [
-  { why: 'tag pushed 10 days ago', pyenv: [['3.15.0', 10]], image: [['3.15.0-slim', 10]], stability: 'green' },
-  { why: 'fresh release, or a re-pushed tag: .python-version still soaking', pyenv: [['3.15.0', 1]], image: [['3.15.0-slim', 1]], stability: 'yellow' },
-  { why: 'image re-pushed, .python-version tag settled', pyenv: [['3.15.0', 10]], image: [['3.15.0-slim', 1]], stability: 'green' },
+// whose `requires-python` is a disabled floor). `.python-version` is the only
+// half that carries the soak, so its clock decides the merge. Under pyenv it
+// was Docker Hub's re-pushed tag: CPython 3.15.3 shipped 2026-12-08 15:34Z, the
+// bare `3.15.3` tag was re-pushed 2026-12-11 11:08Z, and youth-activity-scheduler
+// #808 sat yellow past 2026-12-14. On python-version it is the release date.
+const versionFileTimelines = [
+  { why: 'released 10 days ago', file: [['3.15.0', 10]], image: [['3.15.0-slim', 10]], stability: 'green' },
+  { why: 'fresh CPython release: .python-version still soaking', file: [['3.15.0', 1]], image: [['3.15.0-slim', 1]], stability: 'yellow' },
+  { why: 'CPython 3.15.3 3.2 days old, image re-pushed 5 hours ago (youth-activity-scheduler #808)', file: [['3.15.3', 3.2]], image: [['3.15.3-slim', 0.2]], stability: 'green' },
 ];
 
-for (const t of pyenvTimelines) {
+for (const t of versionFileTimelines) {
   checks++;
   const name = `soak: .python-version + Dockerfile — ${t.why}`;
-  const pyenv = await lookup(pyenvDep, '3.14.8', dockerVersioning, t.pyenv);
+  const file = await lookup(versionFileDep, '3.14.8', npmVersioning, t.file);
   const image = await lookup(imageDep('python'), '3.14.8-slim', dockerVersioning, t.image);
   const branch = generateBranchConfig([
-    { ...pyenv, packageFile: '.python-version' },
+    { ...file, packageFile: '.python-version' },
     { ...image, packageFile: 'Dockerfile' },
   ]).upgrades;
   const wrong = [];
@@ -436,6 +438,67 @@ for (const [repo, files] of Object.entries(consumers)) {
 }
 
 // ---------------------------------------------------------------------------
+// `.python-version`
+//
+// python.json reads it with a customManager on the python-version datasource
+// and turns Renovate's pyenv manager off. pyenv extracted the same file as a
+// Docker Hub `library/python` tag, so the half that carries the soak was dated
+// by the tag's LATEST push, re-pushed on every base rebuild (and, for a
+// two-part `3.15`, on every 3.15.x patch). test/custom-managers.mjs covers the
+// regex; this covers what the rules do with the dep.
+// ---------------------------------------------------------------------------
+{
+  checks++;
+  const name = '.python-version: python.json turns the pyenv manager off (a second dep on the Docker Hub clock)';
+  const py = preset('python.json');
+  if (py.pyenv?.enabled !== false) fail(name, `python.json pyenv: ${JSON.stringify(py.pyenv)}`);
+  else console.log(`  ok  ${name}`);
+}
+const versionFileManager = preset('python.json').customManagers.find((m) => m.depTypeTemplate === 'python-version-file');
+const versionFileDeps = (content) => (versionFileManager ? extractRegex(content, '.python-version', versionFileManager)?.deps ?? [] : []).map((d) => {
+  normalizeDepNames(d);
+  return d;
+});
+{
+  checks++;
+  const name = '.python-version: youth-activity-scheduler `3.15.2` and owine-site `3.15` extract as python/python-version';
+  const got = ['3.15.2\n', '3.15\n'].flatMap(versionFileDeps).map((d) => `${d.depName}@${d.currentValue} ${d.datasource} ${d.versioning} ${d.depType}`);
+  const want = ['python@3.15.2 python-version npm python-version-file', 'python@3.15 python-version npm python-version-file'];
+  if (JSON.stringify(got) !== JSON.stringify(want)) fail(name, `got ${JSON.stringify(got)}`);
+  else console.log(`  ok  ${name}`);
+}
+for (const [repo, files] of Object.entries(consumers)) {
+  checks++;
+  const name = `.python-version: joins python runtime as deps:, keeps X.Y precision (${repo})`;
+  const cfg = consumerConfig(files);
+  const wrong = [];
+  for (const [updateType, currentValue, currentVersion, newVersion, want] of [
+    ['minor', '3.15', '3.15.3', '3.16.0', '3.16'],
+    ['patch', '3.15', '3.15.2', '3.15.3', null], // still satisfies the x-range: no update
+    ['patch', '3.15.2', '3.15.2', '3.15.3', '3.15.3'],
+    ['minor', '3.15.2', '3.15.2', '3.16.0', '3.16.0'],
+  ]) {
+    const label = `${currentValue} -> ${newVersion}`;
+    const [dep] = versionFileDeps(`${currentValue}\n`);
+    if (!dep) {
+      wrong.push(`${label}: not extracted`);
+      continue;
+    }
+    const res = await applyPackageRules({ ...cfg, ...dep, manager: 'regex', packageFile: '.python-version', updateType });
+    if (res.groupName !== 'python runtime') wrong.push(`${label}: groupName ${JSON.stringify(res.groupName)}`);
+    if (res.semanticCommitType !== 'deps') wrong.push(`${label}: typed ${res.semanticCommitType}:`);
+    if (res.rangeStrategy !== 'replace') wrong.push(`${label}: rangeStrategy ${res.rangeStrategy}, expected replace (the pin trap)`);
+    const satisfied = npmVersioning.matches(newVersion, currentValue);
+    const newValue = satisfied ? null : npmVersioning.getNewValue({ currentValue, rangeStrategy: res.rangeStrategy, currentVersion, newVersion });
+    if (newValue !== want) wrong.push(`${label}: rewrote to ${JSON.stringify(newValue)}, expected ${JSON.stringify(want)}`);
+    if (updateType === 'minor' && res.automerge !== false) wrong.push(`${label}: minor automerge ${res.automerge}`);
+    if (updateType === 'patch' && want && res.automerge !== true) wrong.push(`${label}: patch automerge ${res.automerge}`);
+  }
+  if (wrong.length) fail(name, wrong.join('\n'));
+  else console.log(`  ok  ${name}`);
+}
+
+// ---------------------------------------------------------------------------
 // A CPython minor is reviewed, a patch automerges
 //
 // CPython never ships a major, so the X.Y release is the breaking one, but
@@ -449,7 +512,7 @@ const halves = [
   { dep: pyprojectDep, minorSoak: 7 },
   { dep: imageDep('python'), minorSoak: 0 },
   { dep: imageDep('docker.io/library/python'), minorSoak: 0 },
-  { dep: pyenvDep, minorSoak: 7 },
+  { dep: versionFileDep, minorSoak: 7 },
   { dep: workflowDep, minorSoak: 7 },
   { dep: setupPythonDep, minorSoak: 7 },
 ];
