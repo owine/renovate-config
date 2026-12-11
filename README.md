@@ -41,7 +41,8 @@ Only extend the ecosystem presets a repo actually uses. Extend `:mcp` *after* `:
 ## Tests
 
 `test/custom-managers.mjs` is a behavior gate for `default.json`'s three
-`customManagers` and `python.json`'s `uv python install` manager, run by CI
+`customManagers` and `python.json`'s `uv python install` and `.python-version`
+managers, run by CI
 before the validator. It matters because
 `renovate-config-validator --strict` is a **schema** check: every regex bug this
 repo has shipped — the phantom dep of #108, the cross-block bind of #4 — passed
@@ -51,7 +52,8 @@ It imports the real extractor and the real auto-replacer out of the Renovate
 install already inside the CI container, so assertions run against the same
 engine Mend-hosted does, and the repo needs no `package.json`, lockfile or
 toolchain of its own. Fixtures under `test/fixtures/` are frozen copies of
-shapes that exist in the fleet; each says which invariant it guards and, where
+shapes that exist in the fleet (the one-line `.python-version` cases are
+inline); each says which invariant it guards and, where
 the rewrite is non-obvious, the test also drives `doAutoReplace` and asserts
 that exactly one line changed.
 
@@ -1186,10 +1188,17 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
     bare version) and setup-python's `python-version:`. Lists
     (`install 3.13 3.14`), `3.14t`, `cpython@…`, matrix expressions, and
     setup-uv's `python-version:` input are not tracked.
-  - **`.python-version` repos:** pyenv's manager looks the version up as a
-    Docker Hub tag, so it soaks on the re-pushed `tag_last_pushed` clock. A
-    re-push only makes a release look younger, so a patch can wait longer than
-    3 days to automerge, never shorter.
+  - **`.python-version` repos:** `python.json` reads the file's first line
+    with its own manager on the `python-version` datasource, and turns
+    Renovate's `pyenv` manager off. pyenv looked the version up as a Docker
+    Hub tag, so it soaked on the re-pushed `tag_last_pushed` clock: CPython
+    3.15.3 shipped 2026-12-08, its tag was re-pushed 12 times by 2026-12-11, and
+    youth-activity-scheduler #808 stayed yellow past 2026-12-14. A two-part
+    `3.15` (owine-site) was worse, since `3.15` is re-pushed on every patch
+    too. Now the file soaks from CPython's release date, like `requires-python`,
+    and keeps its precision (`3.15` → `3.16`, a triple stays a triple). Only
+    a bare `X.Y` or `X.Y.Z` is tracked. `3.14t`, `pypy3.10`, `cpython@…`,
+    `system` and later lines of a multi-version file are left alone.
   - **Never push to `renovate/python-runtime`.** Renovate then treats the
     branch as edited and stops updating it, which strands any half that hasn't
     landed yet. Use the dashboard's or the PR's retry checkbox instead.

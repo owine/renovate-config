@@ -2,6 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Python ecosystem groupings (pep621/uv/poetry). Most rules bundle peer-dep or hard-pinned stacks that must move together (boto3/botocore is the strictest); scientific-python is explicitly churn reduction rather than break prevention. Each rule states which it is. `sentry-sdk` DELIBERATELY HAS NO RULE (decided 2026-09-25, ahead of trip-tracker and youth-activity-scheduler adopting it). It is ONE PyPI package whose integrations are extras (`sentry-sdk[fastapi]`), so a group would have one member. Its extras declare only floors (`fastapi>=0.79.0`, `starlette>=0.19.1`, `celery>=3`) and it detects framework versions at runtime, so there is no coupling to `fastapi-stack` or `celery` to protect. If a rule is ever added, scope it `matchManagers: [pep621]`, because npm has an unrelated `sentry-sdk` package (the `vine`/`playwright` hazard). Name it `sentry-python`, never `sentry`: that is node.json's group name, and a shared groupName merges both ecosystems onto one branch (the `opentelemetry-python`/`opentelemetry-js` convention).",
   "pep621": { "enabled": true },
+  "pyenv": { "enabled": false },
   "packageRules": [
     {
       "description": "FastAPI + ASGI stack (web layer)",
@@ -126,7 +127,7 @@
     },
     {
       "description": "`uv python install X.Y` in a workflow (the customManager below) keeps its precision: `3.14` -> `3.15`, and a triple stays a triple. The manager sets `npm` versioning, which reads a bare `3.14` as the x-range `3.14.x`, so a patch release still satisfies it (no update, no PR) and an X.Y release is rewritten at the same precision. `pep440`, `loose` and `semver-coerced` all read `3.14` as the exact version `3.14.0` and rewrite it to `3.15.0`, then churn on every patch. Renovate's own `actions/setup-python` extraction uses `npm` versioning for the same reason. `rangeStrategy: replace` IS LOAD-BEARING: default.json's top-level `rangeStrategy: pin` would turn the `3.14` range into a `pin` update to `3.14.8` on the first run (the same trap alpine.json documents for apk). `replace` changes nothing for a triple, which npm treats as an exact version and rewrites to the next triple. Matched by the manager's own `depTypeTemplate`, so no other workflow dep and no other `python` dep picks this up.",
-      "matchDepTypes": ["uv-python-install"],
+      "matchDepTypes": ["uv-python-install", "python-version-file"],
       "rangeStrategy": "replace"
     }
   ],
@@ -142,6 +143,16 @@
       "depNameTemplate": "python",
       "versioningTemplate": "npm",
       "depTypeTemplate": "uv-python-install"
+    },
+    {
+      "description": "Track `.python-version` on the `python-version` datasource, depName `python`, in place of Renovate's pyenv manager, which this preset turns off (`pyenv: { enabled: false }` above). WHY: pyenv looks the file up as a Docker Hub `library/python` tag, so the version the file pins was dated by Docker Hub's `tag_last_pushed`, the LATEST push. Official images are re-pushed under the same tag on every Debian rebuild, which restarts the soak. In a `.python-version` + Dockerfile repo whose `requires-python` is a disabled floor (youth-activity-scheduler), `.python-version` is the only half of `python runtime` that carries the soak, so that clock decided the merge: CPython 3.15.3 shipped 2026-12-08 15:34Z, the bare `3.15.3` tag was re-pushed 12 times by 2026-12-11 (last 11:08Z), and #808 stayed yellow past 2026-12-14 while trip-tracker's python-version half cleared 2026-12-11. A two-part `3.15` (owine-site) is worse: Docker Hub re-pushes `3.15` on every 3.15.x patch as well, so a CPython minor could wait indefinitely. `python-version` dates a release by CPython's own release date, the clock `requires-python` and the `uv python install` lines already use. It lists a release only once containerbase has a prebuild, a lag of hours, after which the dep simply appears. MATCHING: the FIRST line only, which is the version pyenv, uv and setup-python's `python-version-file` all use. `^` without a flag anchors at the start of the file (no inline `(?m)`, which breaks under the native-RegExp fallback). One bare `X.Y` or `X.Y.Z`, then optional blanks and the line end (LF or CRLF) or end of file. `3.14t`, `3.15.0rc1`, `pypy3.10`, `cpython@3.15`, `system` and a bare `3` do not match, and a later line of a multi-version file is left alone. VERSIONING: `npm`, with the depType on the `rangeStrategy: replace` rule above, so `3.15` -> `3.16` keeps X.Y precision and a triple stays a triple (the `uv python install` rule, same reason). GROUPING, SOAK AND REVIEW come from the name: the `python runtime` rule matches depName `python`, so the dep joins the group with `internalChecksFilter: none`, `platformAutomerge: false` and `deps:`. It soaks 3 days, 7 on a CPython minor or a major, and the minor is manual. The image exemption is scoped to the dockerfile manager, so it does not reach this dep. managerFilePatterns is pyenv's own: the file in any directory. test/custom-managers.mjs gates the regex and rewrite, test/python-runtime.mjs the rules and timelines.",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)\\.python-version$/"],
+      "matchStrings": ["^(?<currentValue>\\d+\\.\\d+(?:\\.\\d+)?)[ \\t]*(?:\\r?\\n|$)"],
+      "datasourceTemplate": "python-version",
+      "depNameTemplate": "python",
+      "versioningTemplate": "npm",
+      "depTypeTemplate": "python-version-file"
     }
   ]
 }

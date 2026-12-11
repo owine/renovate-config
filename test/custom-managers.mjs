@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Behavior tests for default.json's three customManagers, python.json's
-// `uv python install` manager, and this repo's own `.mcp.json` manager
+// `uv python install` and `.python-version` managers, and this repo's own `.mcp.json` manager
 // (renovate.json).
 //
 // WHY THIS EXISTS: CI's other gate, `renovate-config-validator --strict`, is a
@@ -77,6 +77,7 @@ const managers = {
   runners: { file: 'default.json', index: 1, marker: 'Make runner labels visible where they are NOT a literal' },
   actionlint: { file: 'default.json', index: 2, marker: 'Track the npm `@kjanat/actionlint@X.Y.Z` strings' },
   uvPython: { file: 'python.json', index: 0, marker: 'Track `uv python install' },
+  pythonVersionFile: { file: 'python.json', index: 1, marker: 'Track `.python-version`' },
   mcpJson: { file: 'renovate.json', index: 0, marker: 'Track the npm versions pinned in `.mcp.json`' },
 };
 
@@ -232,6 +233,30 @@ const cases = [
     expect: [PYTHON('3.14'), PYTHON('3.14.8'), PYTHON('3.13'), PYTHON('3.12')],
     replace: { depIndex: 2, newValue: '3.15', from: 'install --default 3.13 && uv sync', to: 'install --default 3.15 && uv sync' },
   },
+  // `.python-version`: inline content, because the regex reads the FIRST line
+  // only and each edge case needs its own file. packageFile is the real name.
+  ...[
+    ['3.15.2\n', [PYTHON('3.15.2')], 'youth-activity-scheduler: an exact triple', { newValue: '3.15.3', from: '3.15.2', to: '3.15.3' }],
+    ['3.15\n', [PYTHON('3.15')], 'owine-site: a two-part X.Y is tracked and rewritten as X.Y', { newValue: '3.16', from: '3.15', to: '3.16' }],
+    ['3.15.2', [PYTHON('3.15.2')], 'no trailing newline'],
+    ['3.15.2\r\n', [PYTHON('3.15.2')], 'CRLF line ending', { newValue: '3.15.3', from: '3.15.2', to: '3.15.3' }],
+    ['3.15.2 \n', [PYTHON('3.15.2')], 'trailing blank'],
+    ['3.15.2\n3.14.8\n', [PYTHON('3.15.2')], 'pyenv multi-version file: only the first (default) line is tracked', { newValue: '3.15.3', from: '3.15.2', to: '3.15.3' }],
+    ['3.14t\n', [], 'free-threaded is left alone'],
+    ['3.15.0rc1\n', [], 'a pre-release is left alone'],
+    ['pypy3.10\n', [], 'an implementation-prefixed version is left alone'],
+    ['cpython@3.15\n', [], 'a uv request string is left alone'],
+    ['system\n', [], '`system` is left alone'],
+    ['3\n', [], 'a bare major is left alone'],
+  ].map(([content, expect, why, replace]) => ({
+    manager: 'pythonVersionFile',
+    fixture: `.python-version ${JSON.stringify(content)}`,
+    content,
+    packageFile: '.python-version',
+    why,
+    expect,
+    ...(replace ? { replace: { depIndex: 0, ...replace } } : {}),
+  })),
   {
     manager: 'mcpJson',
     fixture: 'mcp-npx-pins.json',
@@ -275,7 +300,7 @@ const PACKAGE_FILE = '.github/workflows/ci.yml';
 for (const c of cases) {
   const name = `${c.fixture} — ${c.why}`;
   const config = managers[c.manager].config;
-  const content = readFileSync(join(HERE, 'fixtures', c.fixture), 'utf8');
+  const content = c.content ?? readFileSync(join(HERE, 'fixtures', c.fixture), 'utf8');
   const packageFile = c.packageFile ?? PACKAGE_FILE;
 
   const deps = extractPackageFile(content, packageFile, config)?.deps ?? [];
@@ -360,6 +385,12 @@ const extraPaths = {
       '.github/ISSUE_TEMPLATE/bug.md',
       'package.json',
     ],
+  },
+  pythonVersionFile: {
+    // pyenv's own pattern: the file in any directory.
+    base: false,
+    shouldMatch: ['.python-version', 'frontend/.python-version'],
+    shouldNot: ['.python-version.bak', 'python-version', 'x.python-version', '.python-versions', '.github/workflows/ci.yml'],
   },
   mcpJson: {
     // Claude Code reads project-scope servers from the root file only.
