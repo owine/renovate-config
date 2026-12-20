@@ -156,6 +156,15 @@ branch), and that a `[security]` fix never groups. It parses the YAML with the
 Renovate dist's own parser, and mirrors release-drafter's category matching
 and grouping rather than installing release-drafter.
 
+`test/release-drafter-v8.mjs` keeps `release-drafter-v8.yml` in step with
+`release-drafter.yml` while consumers move to v8 (see Releases:
+release-drafter, Moving a repo to v8 below). It parses both files with the
+Renovate dist's parser and checks that every key except the entry templates
+is identical, so the release-drafter tests above cover the v8 file too. It
+also checks that the v8 `pr-template` is v7's `change-template` with each
+variable renamed, and it mirrors v8's own template check, which exits 1 on
+a removed variable.
+
 `test/release-summary.mjs` is plain node with no dependencies. It runs
 `scripts/release-summary.js` the way `actions/github-script` does, against a
 mock octokit, and checks that it counts only the entries above the compare line
@@ -210,9 +219,9 @@ CI plumbing is hidden because it isn't observable to anyone consuming the publis
 
 ## Releases: release-drafter
 
-The fleet releases with [release-drafter](https://github.com/release-drafter/release-drafter) v7. It replaced release-please in the six repos that ran it, to drop the release-PR noise. There is no release PR: every push to `main` refreshes one **draft** GitHub Release, and a human publishes it when they want to release.
+The fleet releases with [release-drafter](https://github.com/release-drafter/release-drafter) v7, moving to v8 one repo at a time (see [Moving a repo to v8](#moving-a-repo-to-v8)). It replaced release-please in the six repos that ran it, to drop the release-PR noise. There is no release PR: every push to `main` refreshes one **draft** GitHub Release, and a human publishes it when they want to release.
 
-[`release-drafter.yml`](release-drafter.yml) at this repo's root is the shared base config, so its ten consumers can't drift. Every consumer's publish workflow runs on `release: published`, which fires when a human publishes the draft. What that run does depends on the repo's release shape. Each shape links one canonical workflow; the details live there, not here.
+[`release-drafter.yml`](release-drafter.yml) at this repo's root is the shared base config, so its ten consumers can't drift. Repos already on v8 read [`release-drafter-v8.yml`](release-drafter-v8.yml), which differs only in the entry templates. Every consumer's publish workflow runs on `release: published`, which fires when a human publishes the draft. What that run does depends on the repo's release shape. Each shape links one canonical workflow; the details live there, not here.
 
 - **npm libraries**: [unifi-protect-mcp `release.yml`](https://github.com/owine/unifi-protect-mcp/blob/main/.github/workflows/release.yml). Also unifi-network-mcp. The committed `package.json` reads `0.0.0-development`; the build stamps the tag's version into it, then publishes to npm with provenance.
 - **Home Assistant add-ons**: [claude-terminal-home-assistant `publish.yml`](https://github.com/owine/claude-terminal-home-assistant/blob/main/.github/workflows/publish.yml). Also ha-hetrixtools-agent. Once the multi-arch image exists, the promote job commits the `config.yaml` version bump and the release body (prepended to `CHANGELOG.md`) to `main` in one signed `createCommitOnBranch` commit. Supervisor reads both from `main`, so HA never offers a version before its image or without its changelog.
@@ -278,7 +287,7 @@ The HA add-ons' `promote` job turns this body into `CHANGELOG.md`: it links ever
 
 ```yaml
       - id: draft
-        uses: release-drafter/release-drafter@978bb0b30c5ee8cdd332ced253758157150d43f0 # v7.10.0
+        uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
         with:
           commitish: main
       # Prepends the entry counts to the draft. A dry run leaves no id, so it
@@ -313,6 +322,27 @@ footer: |
 - **Docker images**: a `docker pull ghcr.io/owine/<image>:$RESOLVED_VERSION` block. nut-cgi pulls `:v$RESOLVED_VERSION`, since its image tags keep the `v`. trip-tracker's image is private, so its pull assumes a GHCR login.
 - **npm MCPs**: a `json` MCP client config with `"args": ["-y", "@owine/<pkg>@$RESOLVED_VERSION"]` and only the required env (`*_HOST`, `*_API_KEY`), then one line linking the README for optional settings.
 - **HA add-ons**: no footer. Home Assistant offers its own update.
+
+### Moving a repo to v8
+
+release-drafter v8 (released 2026-12-16) renamed the per-entry template variables, and it **fails the run** when `change-template` still uses an old one (`'change-template' uses variables removed from change-entry templates: $TITLE, $NUMBERS`), so no draft is written. v7 knows none of the new names. The fleet therefore carries two shared files while repos move one at a time: `release-drafter.yml` for v7 pins, `release-drafter-v8.yml` for v8 pins. They differ only in the entry templates (`change-template: '- $TITLE ($NUMBERS)'` becomes `pr-template: '- $CHANGE_TITLE ($PR_NUMBERS)'`). `test/release-drafter-v8.mjs` fails CI if anything else drifts, so make every other edit in both files.
+
+Proof, before the v8 file was added: v7 reading `release-drafter.yml` and v8 reading `release-drafter-v8.yml` rendered byte-identical drafts (body, tag, name, version) for all ten consumers' current drafts, and for past-release replays covering every section, scoped titles, grouped and collapsed dependency lines, and all three tag shapes. The action's inputs and outputs didn't change, so the summary step and the HA `promote` jobs need nothing. v8's new options were checked and none were adopted: `include-commits` would only add the HA add-ons' `chore:` promote commits (pre-excluded anyway) in a new reference format the `promote` jobs don't parse; `change-title-escapes` fixes no real problem, because GitHub doesn't treat `@scope/pkg` in a release as a mention (every fleet release reports `mentions_count: 0`); and v8 adds no count variable that could replace the summary step.
+
+Per repo, when Renovate's `ci: update release-drafter/release-drafter action to v8` PR opens (a major, so it soaks 7 days and waits for review):
+
+1. Push one commit to the PR branch that changes `.github/release-drafter.yml`'s first line to `_extends: owine/renovate-config:/release-drafter-v8.yml`. Leave every other key alone. Never merge the PR without this commit.
+2. After it merges, run release-drafter twice in a row (CLAUDE.md, Verifying). The run log must name `release-drafter-v8.yml` as the fetched config, `gh release list` must show exactly one draft with the repo's tag prefix, and the body must match the draft from before the merge, apart from entries merged since.
+
+To check a draft without a workflow run, use the CLI each version ships on npm (`npm i release-drafter@<version>` in a scratch directory; v8 needs Node 24.16+). It writes nothing with `--dry-run`:
+
+```sh
+GITHUB_TOKEN=$(gh auth token) npx release-drafter owine/<repo> --config release-drafter.yml --dry-run --json
+```
+
+`--config release-drafter.yml` reads the consumer's own file, `_extends` included. `--config file:<path>` reads a local file instead (an `_extends: file:<path>` in it resolves relative to that file, which is how to test an unmerged shared config). `--from <prev-tag> --to refs/tags/<tag>` replays a past release, but only for tags the repo cut with release-drafter: v7 reads the config at the target ref.
+
+Until the first consumer has been verified on v8, onboard new repos on v7 with the snippets below; they move with the fleet. When the last consumer has moved, delete `release-drafter.yml` and `test/release-drafter-v8.mjs`, point `test/release-drafter.mjs`, `test/release-summary.mjs` and `test/alpine-line.mjs` at `release-drafter-v8.yml`, and switch the Onboarding snippets to v8. The `-v8` name stays: consumers aren't edited a second time, and a future breaking major gets its own file the same way.
 
 ### Onboarding a repo
 
@@ -370,7 +400,7 @@ b. Add `.github/workflows/release-drafter.yml`:
          pull-requests: read
        steps:
          - id: draft
-           uses: release-drafter/release-drafter@978bb0b30c5ee8cdd332ced253758157150d43f0 # v7.10.0
+           uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
            with:
              commitish: main
          # …then the summary step (see Summary line above)
@@ -382,7 +412,7 @@ c. After it merges, check the draft release against what release-please would re
    - **A release-please PR is open:** compare the draft with it. They must agree on the **version** and on **which entries appear in which section**. Expected differences: heading text, PR links instead of SHAs, and `perf`/`revert` entries now shown. If the version or the set of entries differs, the check fails.
    - **No release-please PR is open** (only hidden types merged since the last release): the latest release-please run log on `main` must say `No user facing commits found … skipping`, and the draft must read `_No user-facing changes._` with a patch version. The "must agree on version" rule doesn't apply here: release-please proposes no version, and the patch version is release-drafter's placeholder (see "A draft always exists" above). Any entry in the draft fails the check.
 
-   **Optional stronger check: replay a past release.** A range of only hidden types passes without testing sections, prefix stripping or `!`. To test those, dry-run the draft over the range of an earlier release and compare it with that release's `CHANGELOG.md` entry. In v7.10.0, `from` is only the comparison baseline: the draft lists PRs from `from` to `commitish`, but the version still resolves from the latest *published* release, and `from` doesn't choose which draft is updated. `dry-run: true` writes nothing. To replay `vB` (previous tag `vA`), push a scratch branch that changes the step's `with:` to:
+   **Optional stronger check: replay a past release.** A range of only hidden types passes without testing sections, prefix stripping or `!`. To test those, dry-run the draft over the range of an earlier release and compare it with that release's `CHANGELOG.md` entry. In v7, `from` is only the comparison baseline: the draft lists PRs from `from` to `commitish`, but the version still resolves from the latest *published* release, and `from` doesn't choose which draft is updated. `dry-run: true` writes nothing. To replay `vB` (previous tag `vA`), push a scratch branch that changes the step's `with:` to:
 
    ```yaml
            with:
