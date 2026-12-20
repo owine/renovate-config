@@ -587,27 +587,37 @@ repo ([Ignoring a finding](#ignoring-a-finding)). This is why zizmor can gate
 merges when Trivy image scans don't: the fix is always in the repo's own
 hands.
 
-**Adding it to the ruleset.** Use the check-run name `main` reports, in the
-format of the ruleset's existing entries: if they carry an `integration_id`,
-give `zizmor` the same one. Write the whole ruleset back, then confirm that
-only the list changed:
+**Adding it to the ruleset.** Use the check-run name `main` reports. If any
+existing entry carries an `integration_id`, give `zizmor` its own check-run's
+app id (GitHub Actions is 15368). Never copy another entry's id: rulesets can
+mix apps (GitGuardian, Cloudflare Workers Builds). Write the whole ruleset
+back, then re-read it and confirm that only the list changed:
 
 ```sh
-gh api repos/owine/<repo>/commits/main/check-runs -q '.check_runs[] | [.name, .conclusion] | @tsv'  # zizmor  success
-gh api repos/owine/<repo>/rulesets -q '.[] | [.id, .name, .target] | @tsv'                         # main's ruleset id
+gh api repos/owine/<repo>/commits/main/check-runs -q '.check_runs[] | [.name, .conclusion, .app.id] | @tsv'  # zizmor  success  15368
+app=$(gh api repos/owine/<repo>/commits/main/check-runs -q '.check_runs[] | select(.name == "zizmor") | .app.id')
+gh api repos/owine/<repo>/rulesets -q '.[] | [.id, .name, .target] | @tsv'   # main's ruleset id
 gh api repos/owine/<repo>/rulesets/<id> > before.json
-jq '{name, target, enforcement, conditions, bypass_actors, rules: [.rules[]
+# Guard: the ruleset has a required_status_checks rule and doesn't list zizmor yet.
+jq -e '[.rules[] | select(.type == "required_status_checks")] | length == 1
+       and all(.[0].parameters.required_status_checks[]; .context != "zizmor")' before.json
+jq --argjson app "$app" '{name, target, enforcement, conditions, bypass_actors, rules: [.rules[]
      | if .type == "required_status_checks"
-       then .parameters.required_status_checks += [{context: "zizmor"}] else . end]}' \
-  before.json > after.json
-gh api -X PUT repos/owine/<repo>/rulesets/<id> --input after.json > now.json
+       then .parameters.required_status_checks += [{context: "zizmor"}
+            + (if any(.parameters.required_status_checks[]; .integration_id != null)
+               then {integration_id: $app} else {} end)]
+       else . end]}' before.json > after.json
+gh api -X PUT repos/owine/<repo>/rulesets/<id> --input after.json > /dev/null
+gh api repos/owine/<repo>/rulesets/<id> > now.json
 strip='del(.updated_at) | del(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks)'
 diff <(jq -S "$strip" before.json) <(jq -S "$strip" now.json) && echo unchanged   # bypass, conditions, other rules
 jq -c '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks' now.json
 ```
 
-If the ruleset has no `required_status_checks` rule, the `jq` step changes
-nothing. Add the rule instead of running it as written.
+If the guard prints `false`, stop. Either `zizmor` is already required, or
+the ruleset has no `required_status_checks` rule. In the second case, add the
+rule yourself: the `jq` step would change nothing, and the diff would still
+print `unchanged`.
 
 ### Ignoring a finding
 
