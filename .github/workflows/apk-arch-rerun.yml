@@ -63,7 +63,11 @@ permissions: {}
 jobs:
   rerun:
     name: Rerun apk arch-lag failures
-    runs-on: ubuntu-26.04
+    # A light API and shell job (bash, curl, tar, awk, gh; no Docker), so the
+    # 1-vCPU container runner, well inside its 15-minute job kill. The label
+    # floats on purpose: Renovate does not track `ubuntu-slim` (default.json,
+    # the github-runners customManager).
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     # Two overlapping ticks would both see the same failed run.
     concurrency:
