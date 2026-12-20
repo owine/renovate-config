@@ -362,6 +362,41 @@ for (const chain of ['youth-activity-scheduler', 'doc-scanner (:alpine)']) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// apk-arch-rerun callers: this repo's own `main` digest is not soaked
+//
+// Callers pin `owine/renovate-config/.github/workflows/apk-arch-rerun.yml@<sha>
+// # main`. The github-digest datasource dates the `main` branch by its head
+// commit, and lookup/digest.ts soaks the digest bump against that date, so
+// each commit to main restarted a 3-day clock that main never let run out.
+// doc-scanner, ha-hetrixtools-agent and nut-cgi sat on cd2f3e0 from
+// 2026-12-04 to 2026-12-20; the other three moved only when ticked. This
+// drives Renovate's own lookup gate with a head commit an hour old.
+// ---------------------------------------------------------------------------
+const { applyMinimumReleaseAgeToDigestUpdate } = await load('workers/repository/process/lookup/digest.js');
+const caller = { manager: 'github-actions', depType: 'workflow', depName: 'owine/renovate-config', packageName: 'owine/renovate-config', datasource: 'github-digest', currentValue: 'main', currentDigest: 'cd2f3e0e220ecc8fe59b6127669d2293ad9f5389', packageFile: '.github/workflows/apk-arch-rerun.yml' };
+const otherWorkflow = { ...caller, depName: 'some-org/shared-workflows', packageName: 'some-org/shared-workflows' };
+const checkout = { manager: 'github-actions', depType: 'action', depName: 'actions/checkout', packageName: 'actions/checkout', datasource: 'github-tags', currentValue: 'v7.0.1', currentDigest: '3d3c42e5aac5ba805825da76410c181273ba90b1', packageFile: '.github/workflows/ci.yml' };
+const digestSoaks = [
+  { dep: caller, updateType: 'digest', pending: false, why: 'the caller digest bump opens as soon as main moves' },
+  { dep: caller, updateType: 'pinDigest', pending: false, why: 'the first pin of `@main` is not held either' },
+  { dep: otherWorkflow, updateType: 'digest', pending: true, why: 'a third-party reusable workflow keeps the soak' },
+  { dep: checkout, updateType: 'digest', pending: true, why: 'an Action digest refresh keeps the soak' },
+];
+for (const chain of ['doc-scanner (:alpine)', 'labelprint']) {
+  const cfg = consumerConfig(chains[chain]);
+  for (const s of digestSoaks) {
+    checks++;
+    const name = `digest soak (${chain}): ${s.dep.depName} ${s.updateType} — ${s.why}`;
+    const config = await applyPackageRules({ ...cfg, ...s.dep });
+    const update = { updateType: s.updateType, newValue: s.dep.currentValue, newDigest: 'f'.repeat(40) };
+    await applyMinimumReleaseAgeToDigestUpdate(update, config, {}, true, new Date(Date.now() - DAY / 24).toISOString());
+    const pending = update.pendingChecks === true;
+    if (pending !== s.pending) fail(name, `pendingChecks ${pending}, expected ${s.pending}`);
+    else ok(`${name} -> ${pending ? 'pending' : 'opens'}`);
+  }
+}
+
 if (failures.length) {
   console.error(`\n${failures.length} failure(s):\n`);
   for (const f of failures) console.error(`  FAIL ${f}\n`);

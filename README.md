@@ -725,14 +725,20 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
   workflows (depType `workflow`) included; only `uses-with` inputs are
   exempt. So Renovate turns `@main` into `@<sha> # main` on the automerged
   `pins` branch, and proposes a digest bump on the automerged
-  `all non-major ci dependencies` branch when `main` moves. That bump soaks
-  for 3 days (`default.json`'s `minimumReleaseAge`), so while `main` is busy
-  it can sit under the dashboard's *Pending Status Checks* for weeks
-  (doc-scanner stayed on `c293d28` from 2026-11-23). Closing the pin PR is no
-  opt-out (it automerges first). A merge to this workflow therefore reaches
-  each consumer only when its digest bump lands, and the six can sit on
-  different digests. To roll a change out now, tick the pending
-  `owine/renovate-config` digest bump in each consumer's dashboard.
+  `all non-major ci dependencies` branch when `main` moves. That bump is
+  **not soaked**. Renovate's `github-digest` datasource dates `main` by its
+  head commit, so the 3-day `minimumReleaseAge` restarted with every commit,
+  and `main` moves every day or two. It never ran out: doc-scanner,
+  ha-hetrixtools-agent and nut-cgi sat on `cd2f3e0` under *Pending Status
+  Checks* from 2026-12-04 to 2026-12-20, and the other three moved only when
+  ticked. `default.json` exempts this repo's own workflow digests (and the
+  first pin) from the soak. It guards against bad upstream releases, and
+  consumers already take this repo's presets from the same `main`,
+  unsoaked. Closing the pin PR is no opt-out (it automerges first). A merge
+  to this workflow reaches each consumer on its next Mon/Wed/Fri run, so the
+  six can sit on different digests for a few days. To roll a change out now,
+  tick the `owine/renovate-config` digest bump (under *Awaiting Schedule*)
+  in each consumer's dashboard.
   Keep changes compatible with the inputs callers still pass: GitHub fails
   a caller that passes an input the workflow doesn't declare. The Alpine
   branch whose
