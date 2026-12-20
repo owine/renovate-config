@@ -536,7 +536,8 @@ jobs:
 - **A zizmor bump can turn CI red.** New zizmor releases add audits, and they
   reach you through the Action's bump. Fix the new finding (or ignore it,
   below) in a PR to `main`, not on Renovate's branch, which would stop
-  Renovate from rebasing it. The bump then rebases and goes green.
+  Renovate from rebasing it. The bump then rebases and goes green. Until
+  then it can't merge: `zizmor` is a [required check](#required-check).
 
 **Run it locally** with the version CI runs. The first line of the zizmor
 step's log names it (`🌈 zizmor v1.33.1`), or read it from the pinned
@@ -551,6 +552,62 @@ GH_TOKEN=$(gh auth token) uvx zizmor@<version> --min-severity medium .
 The token lets the online audits run, as they do in CI. Write `<version>` in
 docs. Don't copy the literal into a doc: nothing tracks it there, so it goes
 stale on the next bump.
+
+### Required check
+
+`zizmor` is a **required status check** in each repo's `main` ruleset.
+Renovate's PR automerge (`automergeType: pr`) turns on GitHub's auto-merge,
+which waits only for required checks. If zizmor isn't required, a bump that
+turns it red still merges.
+
+- **Require it last.** Add `zizmor` to the ruleset only after `zizmor.yml` is
+  on `main` and has run green there. A required check that never runs never
+  reports, and every PR waits on it forever.
+- **Never add `paths:` or `paths-ignore:` to `zizmor.yml`**, for the same
+  reason: a PR the filter skips never gets a `zizmor` check, so it can't
+  merge.
+- **Turn on Dependabot alerts first**: alerts only, not Dependabot security
+  updates (Renovate opens those PRs). The accepted risk below depends on them.
+
+  ```sh
+  gh api -X PUT repos/owine/<repo>/vulnerability-alerts
+  gh api -i repos/owine/<repo>/vulnerability-alerts | head -1   # 204 = on, 404 = off
+  ```
+
+**Accepted risk: red for reasons outside the repo.** A few audits can turn
+red with no change in the repo: `known-vulnerable-actions` when a new
+advisory names a pinned Action, `archived-uses` when an upstream repo is
+archived. The usual fix for a vulnerable Action is the `security updates` PR
+from this repo's `vulnerabilityAlerts` block, which opens at any time with no
+waiting period and automerges. Renovate opens that PR only from GitHub's
+Dependabot alerts (its OSV feed has no GitHub Actions ecosystem), so in a repo
+with alerts off, nothing opens a fix. If no fixed version exists, or for
+`archived-uses`, replace the Action or add a justified ignore in the affected
+repo ([Ignoring a finding](#ignoring-a-finding)). This is why zizmor can gate
+merges when Trivy image scans don't: the fix is always in the repo's own
+hands.
+
+**Adding it to the ruleset.** Use the check-run name `main` reports, in the
+format of the ruleset's existing entries: if they carry an `integration_id`,
+give `zizmor` the same one. Write the whole ruleset back, then confirm that
+only the list changed:
+
+```sh
+gh api repos/owine/<repo>/commits/main/check-runs -q '.check_runs[] | [.name, .conclusion] | @tsv'  # zizmor  success
+gh api repos/owine/<repo>/rulesets -q '.[] | [.id, .name, .target] | @tsv'                         # main's ruleset id
+gh api repos/owine/<repo>/rulesets/<id> > before.json
+jq '{name, target, enforcement, conditions, bypass_actors, rules: [.rules[]
+     | if .type == "required_status_checks"
+       then .parameters.required_status_checks += [{context: "zizmor"}] else . end]}' \
+  before.json > after.json
+gh api -X PUT repos/owine/<repo>/rulesets/<id> --input after.json > now.json
+strip='del(.updated_at) | del(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks)'
+diff <(jq -S "$strip" before.json) <(jq -S "$strip" now.json) && echo unchanged   # bypass, conditions, other rules
+jq -c '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks' now.json
+```
+
+If the ruleset has no `required_status_checks` rule, the `jq` step changes
+nothing. Add the rule instead of running it as written.
 
 ### Ignoring a finding
 
