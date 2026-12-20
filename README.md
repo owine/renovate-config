@@ -473,6 +473,134 @@ g. Before the human publishes, check that the latest `main` build is green (`gh 
 - **`pinDigests: true`** for Dockerfiles — base images pinned by `@sha256:` digest.
 - **`osvVulnerabilityAlerts`** + **`security:openssf-scorecard`** — extra vuln signal beyond GitHub's native alerts.
 
+## zizmor: GitHub Actions security lint
+
+Every owine repo runs [zizmor](https://docs.zizmor.sh) in CI and fails on any
+finding at **medium** severity or above. This repo's
+`.github/workflows/zizmor.yml` is the canonical copy. To adopt it, copy the
+file and change only `runs-on:` to the runner label the repo already uses.
+
+```yaml
+name: zizmor
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+jobs:
+  zizmor:
+    runs-on: ubuntu-26.04 # the repo's existing label
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout
+      actions: read # zizmor's online audits read workflow and action metadata
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          min-severity: medium
+```
+
+- **`permissions: {}` at the top**, so the workflow starts with no token
+  scopes, and the job asks for only `contents: read` and `actions: read`.
+- **`persist-credentials: false`**: zizmor reads the tree and needs no git
+  credentials left in `.git/config`.
+- **`advanced-security: false`**: findings go to the job log and fail the
+  job. The default uploads SARIF to GitHub code scanning instead, which a
+  private repo has only with Advanced Security, and some fleet repos are
+  private.
+- **No `version:` input, on purpose.** zizmor-action doesn't pull an image.
+  It installs zizmor from hash-locked lockfiles in its own tree
+  (`support/locks/zizmor-<version>.txt`), and the default `latest` reads
+  `zizmor-latest.txt` from that tree (at v0.9.2: `zizmor==1.33.1` plus
+  hashes). So the Action's digest pin already pins the CLI exactly, and the
+  Action's own Renovate bump moves both, as one `ci:` update. Setting
+  `version:` breaks that:
+  - The Action rejects any CLI it ships no lockfile for ("Unknown version …;
+    was it released after this action?"), and its lockfiles arrive in a
+    later Action release (zizmor 1.33.1 on 2026-11-22, Action v0.9.2 on
+    2026-11-24).
+  - Renovate still tracks the input natively, as a `uses-with` dep on
+    `ghcr.io/zizmorcore/zizmor` (datasource `docker`, Renovate's
+    `known-actions`). GHCR serves no release timestamps, so that dep skips
+    the 3-day soak that the Action half gets.
+  - Each CLI release would therefore land days ahead of an Action that can
+    run it, turning the zizmor job and the shared CI bundle red.
+- **A zizmor bump can turn CI red.** New zizmor releases add audits, and they
+  reach you through the Action's bump. Fix the new finding (or ignore it,
+  below) in a PR to `main`, not on Renovate's branch, which would stop
+  Renovate from rebasing it. The bump then rebases and goes green.
+
+**Run it locally** with the version CI runs. The first line of the zizmor
+step's log names it (`🌈 zizmor v1.33.1`), or read it from the pinned
+Action's lockfile:
+
+```sh
+gh api "repos/zizmorcore/zizmor-action/contents/support/locks/zizmor-latest.txt?ref=<action-sha>" \
+  -q .content | base64 -d | head -1   # prints the pin line, e.g. zizmor==1.33.1
+GH_TOKEN=$(gh auth token) uvx zizmor@<version> --min-severity medium .
+```
+
+The token lets the online audits run, as they do in CI. Write `<version>` in
+docs. Don't copy the literal into a doc: nothing tracks it there, so it goes
+stale on the next bump.
+
+### Ignoring a finding
+
+Fix the finding when you can. When it is a false positive or an accepted risk:
+
+1. **Prefer an inline ignore with a reason**, on the line zizmor reports:
+
+   ```yaml
+   uses: some/action@<sha> # v1.2.3 # zizmor: ignore[<rule>] <why this is safe>
+   ```
+
+   zizmor ignores the text after `]`, so the reason stays next to the code it
+   excuses. A bare `ignore[rule]` with no reason is not accepted in this fleet.
+2. **Use `.github/zizmor.yml` only when no inline place works**: the line is
+   one another tool reads, or a comment there would change what the line
+   means. Ignore by **file name only**:
+
+   ```yaml
+   rules:
+     <rule>:
+       ignore:
+         - <file>.yml # why: …
+   ```
+
+   Never add `:line` or `:line:col` entries. They point at a position, and the
+   next edit above it moves the finding off that line. The ignore then
+   silently applies to the wrong line and the real finding comes back.
+
+**The standing exception: `apk-arch-rerun` callers.** The six `:alpine`
+consumers call `owine/renovate-config/.github/workflows/apk-arch-rerun.yml@<sha> # main`
+([apk architecture lag](#consumer-notes--caveats)). zizmor's
+`ref-version-mismatch` (medium) fires whenever `main` has moved past the
+pinned SHA, which is most days, until Renovate's digest bump lands. Each of those
+consumers ignores that one rule for that one file:
+
+```yaml
+# .github/zizmor.yml
+rules:
+  ref-version-mismatch:
+    ignore:
+      # Digest-pinned to this repo's `main`, which moves daily; Renovate bumps
+      # the digest (owine/renovate-config README, apk architecture lag).
+      - apk-arch-rerun.yml # ha-hetrixtools-agent: apk-arch-rerun.yaml
+```
+
+Do **not** put this ignore inline on the `uses:` line. Renovate reads that
+line's trailing `# main` as the ref the digest tracks, and anything appended
+there breaks the bump. Every other `uses:` stays on the default rule: a
+mismatched version comment on a tag pin is a real finding.
+
 ## Consumer notes & caveats
 
 - **Action `version:` inputs are never digest-pinned.** The `github-actions`

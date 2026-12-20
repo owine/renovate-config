@@ -211,7 +211,7 @@ const consumers = [
       { why: 'production npm dep (ws in #284)', u: npmDep('ws', 'dependencies', 'minor'), group: BUNDLE, type: 'deps' },
       { why: 'npm dep (zod)', u: npmDep('zod', 'dependencies', 'patch'), group: BUNDLE, type: 'deps' },
       { why: 'npm devDependency: apps release on it, no dev split without :mcp', u: npmDep('lefthook', 'devDependencies', 'patch'), group: BUNDLE, type: 'deps' },
-      { why: 'Action bump (create-github-app-token)', u: action('actions/create-github-app-token', 'minor', '.github/workflows/release.yml'), group: CI_GROUP, type: 'ci' },
+      { why: 'Action bump (create-github-app-token), digest-pinned', u: action('actions/create-github-app-token', 'minor', '.github/workflows/release.yml'), group: CI_GROUP, type: 'ci', pinDigests: true },
 
       // Every way something becomes `ci:` must land on the CI branch.
       { why: 'Action digest refresh', u: action('actions/checkout', 'digest'), group: 'github-actions-setup', type: 'ci' },
@@ -254,7 +254,7 @@ const consumers = [
       // the same span with no lane cap, so node.json disables it (claude-terminal-home-assistant #432/#433).
       { why: 'annotated workflow Node lane (custom.regex node-lts-24)', u: { manager: 'regex', depName: 'node-lts-24', packageName: 'node', datasource: 'node-version', packageFile: WF, updateType: 'minor' }, group: 'toolchain-versions', type: 'ci' },
       { why: 'setup-node `node-version:` NATIVE dep (real packageName actions/node-versions): disabled duplicate', u: { manager: 'github-actions', depName: 'node', packageName: 'actions/node-versions', datasource: 'github-releases', depType: 'uses-with', packageFile: WF, updateType: 'patch' }, enabled: false },
-      { why: 'setup-node NATIVE dep in a composite action stays ON: the annotation manager does not scan .github/actions, so it is the only tracker there', u: { manager: 'github-actions', depName: 'node', packageName: 'actions/node-versions', datasource: 'github-releases', depType: 'uses-with', packageFile: '.github/actions/setup/action.yml', updateType: 'patch' }, group: CI_GROUP, type: 'ci' },
+      { why: 'setup-node NATIVE dep in a composite action stays ON: the annotation manager does not scan .github/actions, so it is the only tracker there', u: { manager: 'github-actions', depName: 'node', packageName: 'actions/node-versions', datasource: 'github-releases', depType: 'uses-with', packageFile: '.github/actions/setup/action.yml', updateType: 'patch' }, group: CI_GROUP, type: 'ci', pinDigests: false },
       { why: 'FROM python', u: { manager: 'dockerfile', depName: 'python', datasource: 'docker', packageFile: 'Dockerfile', updateType: 'patch' }, group: 'python runtime', type: 'deps' },
       // python runtime is typed `deps:` by python.json, so its workflow members
       // cannot retype a CPython bump of the shipped image `ci:`.
@@ -383,6 +383,13 @@ for (const consumer of consumers) {
     // could override it and the built-ins-only check above would not notice.
     if (c.versioning && res.versioning !== c.versioning) {
       fail(name, `expected versioning ${JSON.stringify(c.versioning)} after the full rule chain, got ${JSON.stringify(res.versioning)}: a preset rule overrides it`);
+      continue;
+    }
+    // A case can pin the EFFECTIVE pinDigests too: a `uses-with` input has no
+    // digest slot, so a pin there errors the branch (#107), while every `uses:`
+    // ref is digest-pinned.
+    if ('pinDigests' in c && res.pinDigests !== c.pinDigests) {
+      fail(name, `expected pinDigests ${c.pinDigests} after the full rule chain, got ${JSON.stringify(res.pinDigests)}`);
       continue;
     }
     if (c.week) groupOf[c.week] = got.group;
