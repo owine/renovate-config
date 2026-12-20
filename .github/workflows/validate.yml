@@ -79,6 +79,13 @@ jobs:
       - name: Test release-drafter categories
         run: node test/release-drafter.mjs
 
+      # Consumers move from release-drafter v7 to v8 one pin at a time, and
+      # v8 refuses v7's template variables, so v8 pins read
+      # release-drafter-v8.yml instead. Asserts it matches release-drafter.yml
+      # apart from the entry templates, and that v8 would accept those.
+      - name: Test release-drafter v8 config
+        run: node test/release-drafter-v8.mjs
+
       # Every consumer runs a copy of scripts/release-summary.js after
       # release-drafter; nothing here runs it for real. Runs it the way
       # actions/github-script does, against a mock octokit: it must count only
