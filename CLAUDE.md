@@ -16,7 +16,9 @@ which the six `:alpine` consumers call on a cron, digest-pinned by Renovate
 
 It is also where the fleet's zizmor convention lives (README, zizmor:
 GitHub Actions security lint): the canonical `.github/workflows/zizmor.yml`
-(this repo runs it), how to ignore a finding, and the standing
+(this repo runs it), the required-check rules (`zizmor` required in each
+repo's main ruleset, never path-filtered, Dependabot alerts on first), how to
+ignore a finding, and the standing
 `ref-version-mismatch` exception for `apk-arch-rerun` callers. Per-repo
 adoption prompts point there, so keep it the single copy. The convention
 sets no `version:` input: the Action's digest pins the CLI through its
