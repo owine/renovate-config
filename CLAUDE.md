@@ -59,9 +59,10 @@ Consumers resolve presets, `release-drafter.yml` and `release-drafter-v8.yml`
 from the default branch, unpinned. A merge to `main` changes every consumer's
 next Renovate run and next draft. There is no staging. `apk-arch-rerun.yml` is the exception: each
 caller pins it by digest (`@<sha> # main`), and a merge reaches a consumer
-only when its automerged `ci:` digest bump lands, after a 3-day soak that a
-busy `main` keeps restarting (tick it in the consumer's dashboard to land it
-now). Callers move at their own pace, so a change must keep working with the
+only when its automerged `ci:` digest bump lands, on the consumer's next
+Mon/Wed/Fri run after `main` moves (no soak: `default.json` exempts this
+repo's own workflow digests; tick it in the consumer's dashboard to land it
+sooner). Callers move at their own pace, so a change must keep working with the
 inputs older callers pass.
 Prove a change first: Renovate changes with a dry-run fixture,
 release-drafter changes with a `dry-run: true` replay in one consumer

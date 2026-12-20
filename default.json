@@ -93,6 +93,14 @@
       "pinDigests": false
     },
     {
+      "description": "No soak on this repo's OWN reusable-workflow digests: the `apk-arch-rerun` callers' `uses: owine/renovate-config/.github/workflows/apk-arch-rerun.yml@<sha> # main`. Renovate resolves that ref with the `github-digest` datasource, which lists the `main` BRANCH as a release dated by its head commit, and lookup/digest.ts (`applyMinimumReleaseAgeToDigestUpdate`) soaks the digest bump against that date, marking it `pendingChecks` under `internalChecksFilter: strict`, so no branch opens. Every commit to `main` restarts the clock, so the 3-day soak really meant 'main quiet for 3 days'. This repo's own Renovate image bumps move `main` every 1-2 days: from cd2f3e0 (2026-12-04) to 2026-12-20 the longest quiet gap was 2d 11h 43m. No caller advanced on its own in that time. doc-scanner, ha-hetrixtools-agent and nut-cgi sat on cd2f3e0, from before #207, for 16 days with the bump under Pending Status Checks. The other three moved only because someone ticked the bump in their dashboards: those PRs opened minutes after their target commit, with `renovate/stability-days` green, because the branch-level check reads the upgrade's own releaseTimestamp, which a digest upgrade lacks. Reproduced on 45.12.0 and 45.43.1 alike. EXEMPTING IT IS SAFE: the soak guards against a bad upstream release, and this ref is first-party. Every consumer already resolves this repo's presets from the same `main`, unpinned and unsoaked, so a soak on the workflow digest protected nothing the presets don't already expose. The digest PIN stays (kept by decision 2026-12-04): a merge still reaches each consumer as a reviewable `ci:` diff that its CI runs on. COST: the digest bump now rides the Mon/Wed/Fri `all non-major ci dependencies` bundle whenever `main` has moved, at most three automerged, release-note-hidden bumps a week per caller. `pinDigest` is included because the first pin of `@main` hits the same soak. SCOPE: this repo's `workflow` refs only. Third-party Actions and reusable workflows keep the soak (test/merge-gates.mjs).",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["workflow"],
+      "matchPackageNames": ["owine/renovate-config"],
+      "matchUpdateTypes": ["digest", "pinDigest"],
+      "minimumReleaseAge": "0 days"
+    },
+    {
       "description": "docker-compose: bump tags but never pin digests — keeps compose files readable for humans editing them by hand",
       "matchManagers": ["docker-compose"],
       "pinDigests": false
