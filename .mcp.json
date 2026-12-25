@@ -5,7 +5,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@renovate-config-debugger/cli@0.6.0",
+        "@renovate-config-debugger/cli@0.6.1",
         "mcp"
       ],
       "env": {}
