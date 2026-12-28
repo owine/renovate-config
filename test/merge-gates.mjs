@@ -211,6 +211,43 @@ for (const g of groups) {
 }
 
 // ---------------------------------------------------------------------------
+// This repo's own `.mcp.json` pins (renovate.json)
+//
+// An MCP server runs on the maintainer's machine, so a bump may only automerge
+// if test/rcd-smoke.mjs ran the new version first. That test covers rcd alone:
+// any other server, and an rcd major, must wait for review. GitHub-native
+// auto-merge is fine here: the PR opens only after the soak (strict filter),
+// and the smoke test runs inside the required `renovate-config-validator` job.
+// ---------------------------------------------------------------------------
+{
+  const cfg = consumerConfig(['automerge.json', 'renovate.json']);
+  const pin = (depName) => ({ manager: 'custom.regex', depName, packageName: depName, datasource: 'npm', packageFile: '.mcp.json' });
+  const rcd = pin('@renovate-config-debugger/cli');
+  const cases = [
+    { dep: rcd, updateType: 'minor', group: 'rcd', automerge: true },
+    { dep: rcd, updateType: 'patch', group: 'rcd', automerge: true },
+    { dep: rcd, updateType: 'major', group: undefined, automerge: false },
+    { dep: pin('some-other-mcp'), updateType: 'minor', group: 'mcp servers', automerge: false },
+    { dep: pin('some-other-mcp'), updateType: 'major', group: 'mcp servers', automerge: false },
+  ];
+  for (const { dep, updateType, group, automerge } of cases) {
+    checks++;
+    const name = `.mcp.json: ${dep.depName} ${updateType} ${automerge ? 'automerges on its own branch, weekly, after the soak' : 'waits for review'}`;
+    const typed = await applyPackageRules({ ...cfg, ...dep, updateType });
+    const wrong = [];
+    if ((typed.groupName ?? undefined) !== group) wrong.push(`groupName ${JSON.stringify(typed.groupName)}, want ${JSON.stringify(group)}`);
+    if (Boolean(typed.automerge) !== automerge) wrong.push(`automerge ${typed.automerge}, want ${automerge}`);
+    const review = (typed.addLabels ?? []).includes('needs-review');
+    if (review === automerge) wrong.push(`needs-review label ${review}, want ${!automerge}`);
+    if (typed.internalChecksFilter !== 'strict' || !typed.minimumReleaseAge || typed.minimumReleaseAge === '0 days')
+      wrong.push(`soak: internalChecksFilter ${typed.internalChecksFilter}, minimumReleaseAge ${typed.minimumReleaseAge}`);
+    if (automerge && JSON.stringify(typed.schedule) !== '["on monday"]') wrong.push(`schedule ${JSON.stringify(typed.schedule)}, want ["on monday"]`);
+    if (wrong.length) fail(name, wrong.join('\n'));
+    else ok(name);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Behind main but not conflicted: Renovate keeps the branch, so it can merge
 //
 // Renovate automerges a PR only on a run that pushes NOTHING to its branch
