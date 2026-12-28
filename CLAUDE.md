@@ -59,9 +59,12 @@ match a dependency and what an edit changes for it. Feed it the output of
 from the checkout, your edit included, with Renovate's own merge, because a
 `github>` extends is fetched from `main`, unauthenticated, and hits GitHub's
 403 rate limit within a few runs. It is a debugging helper, not a
-fleet-copied step, so it has no test. rcd cannot see what
-happens after rule matching: branch splitting, mixed-branch commit types,
-soak and automerge timing. Those stay with `test/*.mjs`. Renovate bumps
+fleet-copied step, so it has no test. Since 0.12.0 `simulate_group` also
+predicts branches for the updates you give it: names, splits by major, and the
+PR title, including the commit type a mixed branch takes. It does not simulate
+soak timing or say whether a grouped branch as a whole would automerge, and it
+bundles its own Renovate version, not the CI image's. Those stay with
+`test/*.mjs`, which remain the proof for the rest too. Renovate bumps
 its pin through `renovate.json`'s `.mcp.json` manager.
 
 ## Everything here is live on merge
