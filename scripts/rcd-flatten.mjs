@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // owine/renovate-config scripts/rcd-flatten.mjs
 //
-// Local debugging aid for the `rcd` MCP server (.mcp.json), not a CI step and
-// not copied to consumers. rcd's run_config fetches every `github>` preset
+// Local debugging aid for the `rcd` MCP server (.mcp.json), not copied to
+// consumers; in CI only test/rcd-smoke.mjs runs it. rcd's run_config fetches every `github>` preset
 // unauthenticated and hits GitHub's 403 rate limit within a few runs, so this
 // inlines this repo's presets from THIS checkout instead: the output needs no
 // fetch, and it shows rcd your working tree (an unmerged edit), not `main`.

@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # the rcd smoke test step diffs against the base commit
 
       # Behavior gate. The validator below is a SCHEMA check and cannot tell a
       # working customManager regex from a broken one — #108 shipped a phantom
@@ -138,3 +139,19 @@ jobs:
             mcp.json \
             alpine.json \
             home-assistant.json
+
+      # renovate.json automerges rcd's non-major bumps on the strength of this
+      # step, so it stays in this REQUIRED job: GitHub's auto-merge waits for
+      # required checks only. Verifies the pinned release's provenance, then
+      # drives its MCP server and compares the answers with known ones. LAST,
+      # because it executes a third-party package in this container. Skipped
+      # when nothing it covers changed, so an npm outage can't block other PRs;
+      # if the diff itself fails, it runs.
+      - name: Smoke-test the pinned rcd MCP server
+        run: |
+          if git -c safe.directory="$PWD" diff --quiet HEAD^1 HEAD -- \
+            .mcp.json scripts/rcd-flatten.mjs test/rcd-smoke.mjs; then
+            echo "Skipped: the rcd pin, its test and scripts/rcd-flatten.mjs are unchanged."
+          else
+            node test/rcd-smoke.mjs
+          fi

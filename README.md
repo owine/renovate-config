@@ -182,6 +182,18 @@ default branch naming none, or two, exits 1), and that bad inputs exit 1
 before any call is made. It also pins
 the job's three permissions and that no step uses an action.
 
+`test/rcd-smoke.mjs` is what lets Renovate automerge minor and patch bumps of
+`rcd`, the config-debugger MCP server pinned in `.mcp.json`. Before running
+anything it checks that npm's provenance names the upstream repo's release
+workflow and matches the downloaded tarball, and that the package has no
+dependencies or install scripts. Then it drives the server over MCP and compares
+its answers with known ones: rule order, a config comparison, the commit type
+of a mixed branch, a split by major. Finally it feeds it this repo's presets
+through `scripts/rcd-flatten.mjs`. It needs the network, so CI runs it only when
+the pin, the test or that script changed. Pass a version to try a release early:
+`node test/rcd-smoke.mjs 0.27.0`. `test/merge-gates.mjs` checks the other half:
+an rcd major, or any other `.mcp.json` server, still waits for review.
+
 Exit codes: `0` pass, `1` a behavior regression, `2` the Renovate dist moved
 (a layout problem, not a config one — likely an image bump).
 

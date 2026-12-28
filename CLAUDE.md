@@ -67,6 +67,12 @@ bundles its own Renovate version, not the CI image's. Those stay with
 `test/*.mjs`, which remain the proof for the rest too. Renovate bumps
 its pin through `renovate.json`'s `.mcp.json` manager.
 
+rcd's minor and patch bumps automerge, on Mondays, because `test/rcd-smoke.mjs`
+runs the pinned version first (and `rcd-flatten.mjs` with it). Keep that step
+inside the required `renovate-config-validator` job: GitHub's auto-merge ignores
+checks that aren't required. rcd majors and any other `.mcp.json` server wait
+for review; to automerge another server, give it a test like this one first.
+
 ## Everything here is live on merge
 
 Consumers resolve presets, `release-drafter.yml` and `release-drafter-v8.yml`
