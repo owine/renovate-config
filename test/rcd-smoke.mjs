@@ -95,7 +95,7 @@ async function get(url, as) {
   }
   return cannotRun(`${url}: ${last}`);
 }
-const name = PKG.replace('/', '%2f');
+const name = encodeURIComponent(PKG);
 const tarball = await get(`${REGISTRY}/${PKG}/-/cli-${version}.tgz`);
 if (!tarball) cannotRun(`${PKG}@${version} is not on the registry`);
 
