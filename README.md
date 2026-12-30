@@ -36,7 +36,7 @@ Only extend the ecosystem presets a repo actually uses. Extend `:mcp` *after* `:
 | `docker.json` | Dockerfile base bundling, GH Actions setup/artifact/docker families, runtime-major flags. The `dockerfile bases` group **excludes the language-runtime images** (`node`/`pnpm`/`python`/`golang`, both bare and `docker.io/library/…` spellings) so they stay with their own runtime groups — see Consumer notes. |
 | `mcp.json` | MCP server repos, i.e. **npm-published libraries**: isolate `@modelcontextprotocol/sdk` for manual review (no automerge); leave every `engines` range alone so library consumers keep a broad one; and commit **dev-only** updates (`devDependencies`, `packageManager`, `.nvmrc`) as `chore:`, so they stop cutting no-op patch releases. Non-major `devDependencies` get their own `all non-major dev dependencies` PR (automerge inherited from `automerge.json`), keeping `chore:` off the `deps:` bundle. Runtime `dependencies` and security fixes still release. See Commit types. Extend after `node.json`. |
 | `alpine.json` | Alpine updates. apk pins (**built-in `apk` datasource**, extracted from `RUN apk add` by the dockerfile manager since Renovate 44.96.0): one `alpine packages` group, 0-day soak, runs any time, **automerges every non-major bump (patch/pin/digest/minor) together**, forces `rangeStrategy: replace` (without it every drifted pin goes silently dark), and switches off the **abandonment check** for apk (`abandonmentThreshold: null`: a stable Alpine line rebuilds only for security fixes, so a year without a build is normal). Gates **`node:*-alpine` image bumps** (minor/patch) to manual review. **Alpine line moves** come as one manually reviewed `alpine line` PR: `alpine:X.Y` minor bumps plus a customManager that gives every digest-pinned `image:X.Y.Z-alpineA.B@sha256:…` tag a second dep owning its suffix, which docker versioning never moves (the base-image patch line automerges). Carved out of `automerge.json`'s bundle **and** of `docker.json`'s `dockerfile bases` group — extend after both. **Requires a consumer-side `registryUrls`** naming the Alpine release line (see Consumer notes). |
-| `home-assistant.json` | Home Assistant add-on repos. Pins the HA base image (`ghcr.io/home-assistant/base`) to a versioned tag + digest and gates its **minor bumps** to manual review (the tag *is* the Alpine line, so a bump means hand-editing the `branch=vX.Y` in the consumer's apk `registryUrls`); digest rebuilds automerge. Adds CalVer versioning for the `home-assistant/builder` action. Extend after `:automerge`/`:docker` (and `:alpine` if used). |
+| `home-assistant.json` | Home Assistant add-on repos. Pins the HA base image (`ghcr.io/home-assistant/base`) to a versioned tag + digest and gates its **minor bumps** to manual review (the tag *is* the Alpine line, so a bump means hand-editing the `branch=vX.Y` in the consumer's apk `registryUrls`); digest rebuilds automerge. Keeps the Debian base image (`ghcr.io/home-assistant/base-debian`) on its Debian release and moves it by date. Adds CalVer versioning for the `home-assistant/builder` action. Extend after `:automerge`/`:docker` (and `:alpine` if used). |
 
 ## Tests
 
@@ -1451,7 +1451,11 @@ mismatched version comment on a tag pin is a real finding.
   manual review for the same reason as the alpine base image: the HA base tag
   *is* the Alpine release line, so a bump forces the `branch=vX.Y` hand-edit in
   the consumer's apk `registryUrls`. It also gives the `home-assistant/builder` action
-  CalVer (`YYYY.MM.PATCH`) versioning. Extend it late, after `:docker`.
+  CalVer (`YYYY.MM.PATCH`) versioning. The Debian base image,
+  `ghcr.io/home-assistant/base-debian`, is tagged `<Debian release>-YYYY.MM.PATCH`:
+  Renovate raises the date and never the Debian release, which is a hand edit of
+  the tag. A new year is a `major` update and waits for review. Extend it late,
+  after `:docker`.
 
 - **apk pins are never flagged abandoned.** `default.json` extends
   `config:best-practices`, which extends `abandonments:recommended`: every
