@@ -1,0 +1,19 @@
+name: Lint
+
+on:
+  pull_request:
+
+jobs:
+  arbitre:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98 # v6.0.1
+      - name: arbitre
+        id: arbitre
+        uses: jdx/arbitre@5af0583c9b2d2fa84da88c0fa459e941abdee12b # v3.2.0
+        with:
+          profile: correctness
+      - name: Summary
+        if: always()
+        run: |
+          echo "${{ steps.arbitre.outcome == 'failure' && 'arbitre failed. Test locally: `uvx arbitre@3.2.0 --profile correctness`' || '' }}" >> "$GITHUB_STEP_SUMMARY"
