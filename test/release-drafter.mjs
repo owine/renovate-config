@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Checks that release-drafter.yml sorts every commit type the presets assign
+// Checks that release-drafter-v8.yml sorts every commit type the presets assign
 // into the section, and the release, those presets were tuned for.
 //
 // WHY THIS EXISTS: the presets decide whether a Renovate PR releases purely
 // through its commit type (`deps:`/`fix:` release, `ci:`/`chore:` don't; see
 // default.json and test/commit-types.mjs). Consumers on release-drafter read
 // that type back out of the squash-merged PR title, via the shared
-// release-drafter.yml in this repo. Neither side can see the other: a type
+// release-drafter-v8.yml in this repo. Neither side can see the other: a type
 // added to a preset, or a category edited in the YAML, would silently start
 // shipping CI churn as a release, or stop releasing runtime bumps, with
 // `renovate-config-validator` green.
@@ -47,7 +47,7 @@ const load = async (rel) => {
 };
 
 const { parseSingleYaml } = await load('util/yaml.js');
-const config = parseSingleYaml(readFileSync(join(ROOT, 'release-drafter.yml'), 'utf8'));
+const config = parseSingleYaml(readFileSync(join(ROOT, 'release-drafter-v8.yml'), 'utf8'));
 
 const failures = [];
 const fail = (name, msg) => failures.push(`${name}\n    ${msg.replace(/\n/g, '\n    ')}`);
@@ -190,14 +190,35 @@ expectTitle('ci!: require ubuntu-26.04', { hidden: false, section: '💥 Breakin
 // ---------------------------------------------------------------------------
 // The HA `promote` seds link `#N` only in an entry's trailing `(#N, #M)`
 // list, and scripts/release-summary.js counts `- ` lines: both read the shape
-// change-template renders. An unknown variable (`$NUMBER` typo'd) renders as
+// pr-template renders. An unknown variable (`$PR_NUMBERS` typo'd) renders as
 // literal text, so nothing else would catch it.
-console.log('\n[change-template]');
+console.log('\n[entry templates]');
 check(
-  `change-template ${JSON.stringify(config['change-template'])} is a \`- \` line ending in the \`($NUMBERS)\` list`,
-  /^- .*\(\$NUMBERS\)$/.test(config['change-template'] ?? ''),
-  'promote links PR numbers only in a trailing `(#N, #M)` list; update both promote seds first',
+  `pr-template ${JSON.stringify(config['pr-template'])} is a \`- \` line ending in the \`($PR_NUMBERS)\` list`,
+  /^- .*\(\$PR_NUMBERS\)$/.test(config['pr-template'] ?? ''),
+  'promote links PR numbers only in a trailing `(#N, #M)` list; update the three promote seds first',
 );
+// Commit entries are off (include-commits defaults to false), but if they were
+// turned on, their lines must still be `- ` lines the summary step counts.
+check(
+  'the change-template fallback is a `- ` line',
+  (config['change-template'] ?? '').startsWith('- '),
+  `got ${JSON.stringify(config['change-template'])}`,
+);
+check('include-commits is not turned on', config['include-commits'] !== true, 'release-drafter-v8.yml sets include-commits: true');
+{
+  // Mirror of validateParsedConfig, release-drafter 8.0.0 dist: v8 exits 1 on
+  // a variable it removed, so no consumer would get a draft.
+  const LEGACY = /\$(?:CATEGORY|TITLE|NUMBERS|NUMBER|AUTHORS|AUTHOR|AUTHOR_URL|BODY|URL|BASE_REF_NAME|HEAD_REF_NAME)\b/g;
+  for (const key of ['change-template', 'pr-template', 'commit-template']) {
+    if (!config[key]) continue;
+    const found = [...new Set(config[key].match(LEGACY) ?? [])];
+    check(`${key} uses no variable v8 removed`, found.length === 0, `uses ${found.join(', ')}; v8 exits 1 on this`);
+  }
+  const contributor = config['new-contributor-template'] ?? '';
+  check('new-contributor-template uses no $NUMBER or $URL', !/\$(?:NUMBER|URL)\b/.test(contributor), `got ${JSON.stringify(contributor)}`);
+  check("sort-by isn't the removed `merged_at`", config['sort-by'] !== 'merged_at', 'v8 renamed it to `date`');
+}
 
 console.log('\n[change-title replacers]');
 const toRegex = (s) => {
@@ -334,7 +355,7 @@ if (failures.length) {
   console.error(`\n${failures.length} failure(s):\n`);
   for (const f of failures) console.error(`  FAIL ${f}\n`);
   console.error(
-    'release-drafter.yml and the presets disagree about what releases. If the\n' +
+    'release-drafter-v8.yml and the presets disagree about what releases. If the\n' +
       'change was deliberate, update the expectation and say why in the commit\n' +
       'message; every consumer on release-drafter picks it up on its next push.\n',
   );

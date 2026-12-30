@@ -5,10 +5,9 @@ This repo is the fleet's shared config hub for two tools:
 - **Renovate presets** (`*.json`), consumed as `github>owine/renovate-config` /
   `github>owine/renovate-config:<preset>`.
 - **The release-drafter base config**, consumed by eleven repos as
-  `_extends: owine/renovate-config:/release-drafter.yml` (release-drafter v7
-  pins) or `:/release-drafter-v8.yml` (v8 pins). The two files differ only in
-  the entry templates while the fleet moves to v8 (README, Moving a repo to
-  v8); `test/release-drafter-v8.mjs` holds them together.
+  `_extends: owine/renovate-config:/release-drafter-v8.yml`. The name carries
+  release-drafter's major on purpose (README, Checking a draft, and the next
+  major).
 
 It also hosts one reusable workflow, `.github/workflows/apk-arch-rerun.yml`,
 which the six `:alpine` consumers call on a cron, digest-pinned by Renovate
@@ -75,8 +74,8 @@ for review; to automerge another server, give it a test like this one first.
 
 ## Everything here is live on merge
 
-Consumers resolve presets, `release-drafter.yml` and `release-drafter-v8.yml`
-from the default branch, unpinned. A merge to `main` changes every consumer's
+Consumers resolve presets and `release-drafter-v8.yml` from the default
+branch, unpinned. A merge to `main` changes every consumer's
 next Renovate run and next draft. There is no staging. `apk-arch-rerun.yml` is the exception: each
 caller pins it by digest (`@<sha> # main`), and a merge reaches a consumer
 only when its automerged `ci:` digest bump lands, on the consumer's next
@@ -91,8 +90,7 @@ release-drafter changes with a `dry-run: true` replay in one consumer
 
 ## Release-drafter: what couples to what
 
-Changing `release-drafter.yml` or `release-drafter-v8.yml` (or a consumer's
-copy of the workflow) can break five things outside this file. Check each.
+Changing `release-drafter-v8.yml` (or a consumer's copy of the workflow) can break five things outside this file. Check each.
 
 1. **Renovate commit types ↔ categories.** Presets decide a Renovate PR's
    title type (`deps:`, `fix:`, `ci:`, `chore:`); categories key off that type.
@@ -119,19 +117,18 @@ copy of the workflow) can break five things outside this file. Check each.
 
 4. **The consumer workflow is eleven copies.** Each repo's
    `.github/workflows/release-drafter.yml` pins
-   `release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0`
-   until its v8 bump, runs with `GITHUB_TOKEN`, and must never set
+   `release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0`,
+   runs with `GITHUB_TOKEN`, and must never set
    `publish: true`: a release published by `GITHUB_TOKEN` fires no
    `release: published` workflows, so nothing would ship. A human publishes drafts. A step added to the workflow
    (e.g. the summary step) is a change in eleven repos; its canonical source lives
    here under `scripts/` with a test.
 
-5. **The pin and the `_extends` file move together.** release-drafter v8
-   exits 1 on v7's template variables (`$TITLE`, `$NUMBERS`), and v7 knows
-   none of v8's. A consumer's v8 bump PR must also repoint its `_extends` to
-   `release-drafter-v8.yml` in the same commit; never merge Renovate's v8 PR
-   as it opens. Any other edit to the shared config goes into BOTH files
-   until the last consumer has moved (the test fails otherwise).
+5. **The pin's major and the `_extends` file belong together.** v8 exits 1 on
+   v7's template variables (`$TITLE`, `$NUMBERS`), so a wrong pair writes no
+   draft. Before merging a release-drafter **major** in a consumer, check that
+   it accepts `release-drafter-v8.yml` (README, Checking a draft, and the next
+   major).
 
 ## Release shapes and their invariants
 
@@ -167,7 +164,7 @@ gh release view <draft-tag> -R owine/<repo> --json body -q .body
 gh run view <id> -R owine/<repo> --log | grep -E 'Config fetched|Found .* merged|RESOLVED_VERSION:'
 ```
 
-The run log must show `Config fetched from "owine/renovate-config/release-drafter.yml"`.
+The run log must show `Config fetched from "owine/renovate-config/release-drafter-v8.yml"`.
 
 A single dispatch proves nothing for a step that writes the release (the
 summary step). A write that loses the draft's tag looks fine on run one, and
