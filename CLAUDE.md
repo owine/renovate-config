@@ -4,7 +4,7 @@ This repo is the fleet's shared config hub for two tools:
 
 - **Renovate presets** (`*.json`), consumed as `github>owine/renovate-config` /
   `github>owine/renovate-config:<preset>`.
-- **The release-drafter base config**, consumed by ten repos as
+- **The release-drafter base config**, consumed by eleven repos as
   `_extends: owine/renovate-config:/release-drafter.yml` (release-drafter v7
   pins) or `:/release-drafter-v8.yml` (v8 pins). The two files differ only in
   the entry templates while the fleet moves to v8 (README, Moving a repo to
@@ -101,14 +101,14 @@ copy of the workflow) can break five things outside this file. Check each.
    fails the first test until a category decides where it goes.
 
 2. **The HA add-ons parse the release body into `CHANGELOG.md`.**
-   claude-terminal-home-assistant `publish.yml` and ha-hetrixtools-agent
-   `build.yaml`, job `promote`. They read the body from `$GITHUB_EVENT_PATH`
+   claude-terminal-home-assistant `publish.yml`, ha-hetrixtools-agent
+   `build.yaml` and ha-t3rminal `publish.yml`, job `promote`. They read the body from `$GITHUB_EVENT_PATH`
    (not `env`: one env string caps at 128 KiB), demote every heading one level,
    and turn PR references into links. Any new markup in the body (headings,
    `<details>`, footers, a different PR-number format) reaches Home Assistant's
-   changelog view. Update both `promote` jobs, backward compatible, **before**
-   the shared config changes. claude-terminal is canonical; hetrixtools ports
-   it.
+   changelog view. Update all three `promote` jobs, backward compatible, **before**
+   the shared config changes. claude-terminal is canonical; the other two
+   port it.
 
 3. **Consumer overrides are shallow.** `_extends` merges top-level keys; a key
    the consumer sets replaces the base's. Consumers set only `tag-prefix`,
@@ -117,13 +117,13 @@ copy of the workflow) can break five things outside this file. Check each.
    list key (`categories`, `replacers`, `group-changes`) in a consumer: it
    replaces the whole shared list.
 
-4. **The consumer workflow is ten copies.** Each repo's
+4. **The consumer workflow is eleven copies.** Each repo's
    `.github/workflows/release-drafter.yml` pins
    `release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0`
    until its v8 bump, runs with `GITHUB_TOKEN`, and must never set
    `publish: true`: a release published by `GITHUB_TOKEN` fires no
    `release: published` workflows, so nothing would ship. A human publishes drafts. A step added to the workflow
-   (e.g. the summary step) is a change in ten repos; its canonical source lives
+   (e.g. the summary step) is a change in eleven repos; its canonical source lives
    here under `scripts/` with a test.
 
 5. **The pin and the `_extends` file move together.** release-drafter v8
@@ -142,7 +142,7 @@ The non-obvious rules each one carries:
   committed `package.json` version is `0.0.0-development`; the build runs
   `npm version "$TAG" --no-git-tag-version`. Keep the workflow filename
   `release.yml`: npm trusted publishing is bound to it.
-- **HA add-ons** (claude-terminal canonical, hetrixtools): `promote` commits
+- **HA add-ons** (claude-terminal canonical, hetrixtools, ha-t3rminal): `promote` commits
   `config.yaml` + `CHANGELOG.md` in one signed `createCommitOnBranch` commit,
   only after the multi-arch manifest exists, forward-only.
 - **Docker, retagged** (doc-scanner canonical, house-manager, trip-tracker,
@@ -154,7 +154,7 @@ The non-obvious rules each one carries:
   keep the `v`. Kept on purpose: downstream pins it by version + digest, so
   its non-forward-only `latest` is harmless. (MLB-Deferred-Contract-Calculator
   left this shape, and release-drafter, when its #314 moved it to a Cloudflare
-  Worker; labelprint's arrival keeps the fleet at ten.)
+  Worker; labelprint replaced it, and ha-t3rminal makes eleven.)
 
 Downstream, owine/docker-piwine pins every first-party image as
 `X.Y.Z@sha256:…` (nut-cgi `vX.Y.Z@…`).

@@ -69,6 +69,20 @@
       "matchPackageNames": ["postgres", "/^docker\\.io\\/library\\/postgres/"],
       "matchUpdateTypes": ["major"],
       "addLabels": ["breaking", "needs-review"]
+    },
+    {
+      "description": "`Debian release` deps (the customManager below): a NOTICE on the Dependency Dashboard that a newer Debian release is out, never a PR by itself. WHY NOT A PR: the dep owns only the release name, so its PR would write `forky` beside the digest of the `trixie` image. Docker resolves the digest and ignores the tag, so that build passes while still running the old Debian. Move by hand instead: change the name in every tag of the Dockerfile and take each new tag's digest (README, Consumer notes, Debian images). `prBodyNotes` repeats this for anyone who ticks the checkbox. `separateMultipleMajor: false`: an image two releases behind gets one entry, naming the newest. No soak: Docker Hub dates `debian:<name>` by its latest push, which every rebuild restarts, and the approval is the gate.",
+      "matchManagers": ["custom.regex"],
+      "matchDepTypes": ["debian-release"],
+      "groupName": "Debian release",
+      "commitMessageTopic": "Debian release",
+      "commitMessageExtra": "to {{{newValue}}}",
+      "separateMultipleMajor": false,
+      "minimumReleaseAge": "0 days",
+      "dependencyDashboardApproval": true,
+      "automerge": false,
+      "addLabels": ["needs-review"],
+      "prBodyNotes": ["**Do not merge this as it is.** It changes the Debian release's name but not the digest beside it, so the image would still be built on the old release. Replace each digest with the new tag's first."]
     }
   ],
   "customManagers": [
@@ -106,6 +120,22 @@
       ],
       "datasourceTemplate": "npm",
       "depNameTemplate": "yarn"
+    },
+    {
+      "description": "`Debian release`: watch the Debian release NAMED in an image tag (`node:26.15.1-trixie-slim`, `python:3.15.3-slim-trixie`, `ghcr.io/home-assistant/base-debian:trixie-2026.12.0`, `debian:trixie`), in a FROM or a global ARG. The native dockerfile dep never moves that name: docker versioning treats it as a compatibility key, so the tag freezes without a word once upstream stops building for the release. This second dep owns the name alone and compares it with the `debian` image under Renovate's `debian` versioning, which ships Debian's release calendar, so a testing release is not offered before it is released. The packageRule above keeps it on the dashboard. The names are LISTED on purpose: a loose word would also extract `slim`, `alpine` and Ubuntu's codenames as bogus deps in every :docker repo. test/debian-images.mjs fails when Renovate's calendar gains a name this list lacks. A tag with no name (`python:3.15.3-slim`) has nothing to match. `managerFilePatterns` mirrors the built-in dockerfile manager. INVARIANTS: `[ \\t]`, never `\\s`; no lookahead (RE2 rejects it), hence `\\b`; no inline flags.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/(^|/|\\.)([Dd]ocker|[Cc]ontainer)file$/",
+        "/(^|/)([Dd]ocker|[Cc]ontainer)file[^/]*$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\n)[ \\t]*(?:FROM[ \\t]+(?:--platform=[^ \\t\\n]+[ \\t]+)?|ARG[ \\t]+[A-Za-z_][A-Za-z0-9_]*=[\"']?)[a-z0-9][a-z0-9._/-]*:(?:[A-Za-z0-9_.]+-)*(?<currentValue>bullseye|bookworm|trixie|forky|duke)\\b"
+      ],
+      "datasourceTemplate": "docker",
+      "packageNameTemplate": "debian",
+      "depNameTemplate": "Debian release",
+      "depTypeTemplate": "debian-release",
+      "versioningTemplate": "debian"
     }
   ]
 }

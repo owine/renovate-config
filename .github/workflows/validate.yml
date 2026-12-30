@@ -117,6 +117,14 @@ jobs:
       - name: Test Alpine line tracking
         run: node test/alpine-line.mjs
 
+      # home-assistant.json's base-debian versioning and docker.json's
+      # `Debian release` notice both fail silently: updates or the notice just
+      # stop. Asserts, on a fixed clock, that base-debian moves by date within
+      # its Debian release, and that the notice names a release only once it is
+      # out and stays on the dashboard (a PR would carry a stale digest).
+      - name: Test Debian image tracking
+        run: node test/debian-images.mjs
+
       # toolchain-versions, python runtime and go toolchain open before their
       # soak ends (internalChecksFilter none), so only renovate/stability-days
       # holds the merge, and GitHub-native auto-merge ignores it (trip-tracker
