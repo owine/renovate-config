@@ -33,7 +33,7 @@ Only extend the ecosystem presets a repo actually uses. Extend `:mcp` *after* `:
 | `node.json` | Node/TS ecosystem groupings (most are peer-dep/lockstep coupled; a few are explicitly churn reduction — each rule says which): React, TanStack, Radix (the unified `radix-ui` package **and** the legacy `@radix-ui/*` primitives, for migration coherence), Vite, Tailwind (`tailwindcss` + `@tailwindcss/*` only — **not** the third-party `tailwind-merge`/`tw-animate-css`), Vitest (the whole `@vitest/*` scope, incl. `@vitest/ui`) + testcontainers, Testing Library (the `@testing-library/react` + `@testing-library/dom` peer pair only), ESLint plugins, ESLint core (`eslint` + `@eslint/js`, deliberately a **separate** group from the plugins), Prisma, Auth.js, pg, Hono, Preact, Cloudflare Workers (wrangler/@cloudflare/miniflare, plus the npm `cf` CLI, which is coupled to wrangler via its generated `wrangler.config.ts` and scoped to npm because PyPI and mise also use the name `cf`), toolchain (node+pnpm, plus `@types/node` majors so they share the runtime's major PR). Plus Next.js (incl. `eslint-config-next`, which must stay ordered after `eslint plugins`), Playwright (**npm-scoped via `matchDatasources`** so it never reaches the PyPI package of the same name), react-hook-form, stylelint, tesseract.js, Sentry (the `getsentry/sentry-javascript` SDK monorepo **only**, matched by `matchSourceUrls` because the `@sentry/*` scope spans several release trains. The bundler plugins and `@sentry/cli` stay ungrouped). A trailing **pre-seeded** block covers ecosystems no repo uses yet (storybook, OpenTelemetry, AWS SDK, tRPC, drizzle, NestJS, Babel, SWC, jest, astro, nuxt, SvelteKit, expo, apollo, clerk, supabase) so the first adopter is grouped on day one. The AWS/OTel group names are ecosystem-suffixed (`aws-sdk-js`, `opentelemetry-js`) because a groupName is a branch name — sharing one with `python.json` would merge both ecosystems into a single cross-manager PR. |
 | `python.json` | pep621 ecosystem groupings (mostly peer-dep/hard-pinned; `scientific-python` is churn reduction): FastAPI stack, Pydantic, SQLAlchemy stack, pytest, lint/types tooling, boto3+botocore (hard pin), PyTorch trio, LangChain, OpenTelemetry, Celery (`vine` is also an npm name — the `matchManagers` scope is load-bearing), plus pre-seeded Django, Hugging Face, and numpy/scipy/pandas. `sentry-sdk` is deliberately **not** grouped: it's a single package whose integration extras set only version floors (see the file's top-level description). Plus a `python runtime` group binding an exact-pinned `requires-python` (native pep621 manager, so Renovate regenerates `uv.lock` itself) to the `python` Docker base image, `.python-version`, and the CPython version a workflow passes to `uv python install` or `actions/setup-python`. CPython **minors** (`3.14` → `3.15`) are reviewed like majors; patches automerge. Every other `requires-python` shape (`>=3.10`, `~=3.14`, `==3.14.*`) is metadata and stays untracked. See Consumer notes. |
 | `go.json` | Go (gomod). A `go toolchain` group binding the `golang` Docker image to go.mod's `go` and `toolchain` directives and setup-go's `go-version:` input, so CI and the image never build with different Go. Forces **`rangeStrategy: bump` on the `go` directive**: under the fleet's `pin` it never moves. Go **minors** (`1.27` → `1.28`) are reviewed like majors; patches automerge. Tracks **indirect** modules (Renovate skips them by default, and that's where the CVEs land), groups `golang.org/x/*` as `golang-x`, and runs `gomodTidy` + `gomodUpdateImportPaths` on every gomod update. Extend after `:automerge`, before `:docker`. See Consumer notes. |
-| `docker.json` | Dockerfile base bundling, GH Actions setup/artifact/docker families, runtime-major flags. The `dockerfile bases` group **excludes the language-runtime images** (`node`/`pnpm`/`python`/`golang`, both bare and `docker.io/library/…` spellings) so they stay with their own runtime groups — see Consumer notes. |
+| `docker.json` | Dockerfile base bundling, GH Actions setup/artifact/docker families, runtime-major flags. The `dockerfile bases` group **excludes the language-runtime images** (`node`/`pnpm`/`python`/`golang`, both bare and `docker.io/library/…` spellings) so they stay with their own runtime groups — see Consumer notes. Also puts a **`Debian release` notice** on the Dependency Dashboard when an image tag names a Debian release (`-trixie`) and a newer one is out; never a PR by itself (see Consumer notes, Debian images). |
 | `mcp.json` | MCP server repos, i.e. **npm-published libraries**: isolate `@modelcontextprotocol/sdk` for manual review (no automerge); leave every `engines` range alone so library consumers keep a broad one; and commit **dev-only** updates (`devDependencies`, `packageManager`, `.nvmrc`) as `chore:`, so they stop cutting no-op patch releases. Non-major `devDependencies` get their own `all non-major dev dependencies` PR (automerge inherited from `automerge.json`), keeping `chore:` off the `deps:` bundle. Runtime `dependencies` and security fixes still release. See Commit types. Extend after `node.json`. |
 | `alpine.json` | Alpine updates. apk pins (**built-in `apk` datasource**, extracted from `RUN apk add` by the dockerfile manager since Renovate 44.96.0): one `alpine packages` group, 0-day soak, runs any time, **automerges every non-major bump (patch/pin/digest/minor) together**, forces `rangeStrategy: replace` (without it every drifted pin goes silently dark), and switches off the **abandonment check** for apk (`abandonmentThreshold: null`: a stable Alpine line rebuilds only for security fixes, so a year without a build is normal). Gates **`node:*-alpine` image bumps** (minor/patch) to manual review. **Alpine line moves** come as one manually reviewed `alpine line` PR: `alpine:X.Y` minor bumps plus a customManager that gives every digest-pinned `image:X.Y.Z-alpineA.B@sha256:…` tag a second dep owning its suffix, which docker versioning never moves (the base-image patch line automerges). Carved out of `automerge.json`'s bundle **and** of `docker.json`'s `dockerfile bases` group — extend after both. **Requires a consumer-side `registryUrls`** naming the Alpine release line (see Consumer notes). |
 | `home-assistant.json` | Home Assistant add-on repos. Pins the HA base image (`ghcr.io/home-assistant/base`) to a versioned tag + digest and gates its **minor bumps** to manual review (the tag *is* the Alpine line, so a bump means hand-editing the `branch=vX.Y` in the consumer's apk `registryUrls`); digest rebuilds automerge. Keeps the Debian base image (`ghcr.io/home-assistant/base-debian`) on its Debian release and moves it by date. Adds CalVer versioning for the `home-assistant/builder` action. Extend after `:automerge`/`:docker` (and `:alpine` if used). |
@@ -124,6 +124,15 @@ tag and digest on one line. The soak replay runs the lookup filter on the
 config as it stands **before** update-type rules apply, as Renovate does. The
 first version ran it on the typed config, so it passed while the live
 `alpine:3.25.0` bump was being held back.
+
+`test/debian-images.mjs` covers Debian-based images. For `base-debian` it
+replays the lookup over GHCR's real tags: the date moves, the Debian release
+never does, and a new year is a reviewed major. For `docker.json`'s
+`Debian release` notice it checks the extraction, that a release is offered only
+once it is out, and that every consumer chain keeps it behind dashboard
+approval. Renovate's `debian` versioning reads today's date, so the test fixes
+the clock. It also fails when Renovate's release calendar gains a name the
+manager's list lacks: add the name to `docker.json`.
 
 `test/merge-gates.mjs` covers who merges the groups that open before their soak
 ends (`toolchain-versions`, `python runtime`, `go toolchain`). It starts from
@@ -233,10 +242,10 @@ CI plumbing is hidden because it isn't observable to anyone consuming the publis
 
 The fleet releases with [release-drafter](https://github.com/release-drafter/release-drafter) v7, moving to v8 one repo at a time (see [Moving a repo to v8](#moving-a-repo-to-v8)). It replaced release-please in the six repos that ran it, to drop the release-PR noise. There is no release PR: every push to `main` refreshes one **draft** GitHub Release, and a human publishes it when they want to release.
 
-[`release-drafter.yml`](release-drafter.yml) at this repo's root is the shared base config, so its ten consumers can't drift. Repos already on v8 read [`release-drafter-v8.yml`](release-drafter-v8.yml), which differs only in the entry templates. Every consumer's publish workflow runs on `release: published`, which fires when a human publishes the draft. What that run does depends on the repo's release shape. Each shape links one canonical workflow; the details live there, not here.
+[`release-drafter.yml`](release-drafter.yml) at this repo's root is the shared base config, so its eleven consumers can't drift. Repos already on v8 read [`release-drafter-v8.yml`](release-drafter-v8.yml), which differs only in the entry templates. Every consumer's publish workflow runs on `release: published`, which fires when a human publishes the draft. What that run does depends on the repo's release shape. Each shape links one canonical workflow; the details live there, not here.
 
 - **npm libraries**: [unifi-protect-mcp `release.yml`](https://github.com/owine/unifi-protect-mcp/blob/main/.github/workflows/release.yml). Also unifi-network-mcp. The committed `package.json` reads `0.0.0-development`; the build stamps the tag's version into it, then publishes to npm with provenance.
-- **Home Assistant add-ons**: [claude-terminal-home-assistant `publish.yml`](https://github.com/owine/claude-terminal-home-assistant/blob/main/.github/workflows/publish.yml). Also ha-hetrixtools-agent. Once the multi-arch image exists, the promote job commits the `config.yaml` version bump and the release body (prepended to `CHANGELOG.md`) to `main` in one signed `createCommitOnBranch` commit. Supervisor reads both from `main`, so HA never offers a version before its image or without its changelog.
+- **Home Assistant add-ons**: [claude-terminal-home-assistant `publish.yml`](https://github.com/owine/claude-terminal-home-assistant/blob/main/.github/workflows/publish.yml). Also ha-hetrixtools-agent and ha-t3rminal. Once the multi-arch image exists, the promote job commits the `config.yaml` version bump and the release body (prepended to `CHANGELOG.md`) to `main` in one signed `createCommitOnBranch` commit. Supervisor reads both from `main`, so HA never offers a version before its image or without its changelog.
 - **Docker images, retagged**: [doc-scanner `release.yml`](https://github.com/owine/doc-scanner/blob/main/.github/workflows/release.yml). Also house-manager, trip-tracker, youth-activity-scheduler and labelprint. The release retags the `sha-<long>` image CI already pushed for that commit on `main` (or for its nearest built ancestor) as `X.Y.Z`, `X.Y`, `X` and `latest`. It never rebuilds. It is forward-only: `X.Y`, `X` and `latest` move only when this is the newest release in that series, so `latest` is always the newest release.
 - **Docker images, rebuilt on release**: nut-cgi ([`build.yml`](https://github.com/owine/nut-cgi/blob/main/.github/workflows/build.yml): `vX.Y.Z`, `vX.Y`, `vX` and `latest`, promoted after test and scan). It builds the image from the tagged commit and does not move tags forward-only. MLB-Deferred-Contract-Calculator used this shape until its #314 moved it to a Cloudflare Worker (as mlb-contract-calculator) and removed its image and release-drafter.
 
@@ -1250,6 +1259,33 @@ mismatched version comment on a tag pin is a real finding.
   `${NODE_IMAGE}`. One ARG used by several `FROM`s yields one identical dep per
   `FROM`. They share a branch, and the bump rewrites the ARG line once.
 
+- **Debian images: name the release, leave apt packages unpinned.** For
+  images on `python:…-slim`, `node:…-trixie-slim` or
+  `ghcr.io/home-assistant/base-debian` (trip-tracker, youth-activity-scheduler,
+  ha-t3rminal). There is no `:debian` preset, because nothing here needs one.
+  - **Name the release in the tag:** `python:3.15.3-slim-trixie`, not
+    `python:3.15.3-slim`. The short tag moves to the next Debian release when
+    upstream switches it, and that arrives as an automerged digest refresh. The
+    named tag updates the same way otherwise and stays in the same group.
+  - **A newer release shows on the Dependency Dashboard** as `Debian release`,
+    from a `docker.json` customManager that reads the name in each `FROM` or
+    global `ARG` tag. It appears once the release is out, not while it is
+    testing. Don't tick its checkbox: the PR would change the name and keep the
+    old digest, and Docker follows the digest, so the build would pass on the
+    old Debian. Move by hand: change the name in every tag of the Dockerfile,
+    and give each its new digest
+    (`docker buildx imagetools inspect <image:tag>`). All stages move together,
+    because a binary copied from a newer Debian may need a newer glibc than the
+    final image has.
+  - **Don't pin apt versions.** Debian's index keeps only the current build, so
+    a pin breaks the build when the package is superseded, as with apk. Renovate
+    can read `apt-get install curl=…` pins since it added the `deb` datasource,
+    but skips them (`unknown-registry`) until a consumer sets `registryUrls`.
+    Waive hadolint's DL3008 instead. Unpinned packages have their own trap: a
+    cached layer keeps serving old ones until something changes its key.
+    youth-activity-scheduler's `APT_CLOSURE` (a hash of the versions apt would
+    install) and ha-t3rminal's `APT_REFRESH` (new on each release) do that.
+
 - **Dual-version tags freeze their second version, except digest-pinned
   `-alpineX.Y`.** Many official images tag `<app version>-<os><os version>`:
   `postgres:18.1-alpine3.22`, `redis:8.2.3-alpine3.22`, `nginx:…-alpine3.24`,
@@ -1263,8 +1299,10 @@ mismatched version comment on a tag pin is a real finding.
   - **In a `:alpine` repo, a digest-pinned `-alpineX.Y` tag is covered:**
     `alpine.json`'s line dep moves the suffix in a reviewed `alpine line` PR
     (see "Alpine line moves" above). That works in a global ARG too.
+  - **A Debian codename freezes too, but not silently:** `docker.json` puts a
+    notice on the dashboard (see "Debian images" above).
   - **Everything else still freezes silently** once upstream stops publishing
-    for that OS line: codenames, `-ubiN`, `-oraclelinuxN`, `-ltscYYYY`, a
+    for that OS line: Ubuntu codenames, `-ubiN`, `-oraclelinuxN`, `-ltscYYYY`, a
     variant after the line (`-alpine3.24-perl`), a tag without a digest, and
     any repo that doesn't extend `:alpine`. Holding the image in an ARG changes
     none of this. A floating suffix (`-alpine`, `-slim`, or none) keeps
