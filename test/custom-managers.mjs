@@ -75,7 +75,7 @@ const customManagersOf = (file) => JSON.parse(readFileSync(join(HERE, '..', file
 const managers = {
   annotation: { file: 'default.json', index: 0, marker: 'Bump version literals in GitHub Actions workflows' },
   runners: { file: 'default.json', index: 1, marker: 'Make runner labels visible where they are NOT a literal' },
-  actionlint: { file: 'default.json', index: 2, marker: 'Track the npm `@kjanat/actionlint@X.Y.Z` strings' },
+  arbitre: { file: 'default.json', index: 2, marker: 'Track the PyPI `uvx arbitre@X.Y.Z` strings' },
   uvPython: { file: 'python.json', index: 0, marker: 'Track `uv python install' },
   pythonVersionFile: { file: 'python.json', index: 1, marker: 'Track `.python-version`' },
   mcpJson: { file: 'renovate.json', index: 0, marker: 'Track the npm versions pinned in `.mcp.json`' },
@@ -110,7 +110,7 @@ const NODE = (depName, currentValue) => ({
 });
 const RUNNER = (depName, currentValue) => ({ depName, currentValue, datasource: 'github-runners' });
 const PYTHON = (currentValue) => ({ depName: 'python', currentValue, datasource: 'python-version', versioning: 'npm' });
-const ACTIONLINT = (currentValue) => ({ depName: '@kjanat/actionlint', currentValue, datasource: 'npm', versioning: 'npm' });
+const ARBITRE = (currentValue) => ({ depName: 'arbitre', currentValue, datasource: 'pypi', versioning: 'pep440' });
 const NPM = (depName, currentValue) => ({ depName, currentValue, datasource: 'npm', versioning: 'npm' });
 
 const cases = [
@@ -190,27 +190,27 @@ const cases = [
     replace: { depName: 'macos', newValue: '16-large', from: 'runner: macos-15-large', to: 'runner: macos-16-large' },
   },
   {
-    manager: 'actionlint',
-    fixture: 'actionlint-local-run.md',
+    manager: 'arbitre',
+    fixture: 'arbitre-local-run.md',
     packageFile: 'CONTRIBUTING.md',
-    why: 'npx, npx -y and an inline-backtick string extract; the Action ref, a `@v` tag and a longer package name do not',
-    expect: [ACTIONLINT('1.17.1'), ACTIONLINT('1.17.1'), ACTIONLINT('1.17.1')],
-    replace: { depIndex: 0, newValue: '1.17.2', from: 'npx @kjanat/actionlint@1.17.1                             # GitHub', to: 'npx @kjanat/actionlint@1.17.2                             # GitHub' },
+    why: 'uvx with and without arguments and an inline-backtick string extract; the Action ref (by SHA or bare version), a `@v` tag and a longer package name do not',
+    expect: [ARBITRE('3.2.0'), ARBITRE('3.2.0'), ARBITRE('3.2.0')],
+    replace: { depIndex: 0, newValue: '3.2.1', from: 'uvx arbitre@3.2.0 --profile correctness                   # GitHub', to: 'uvx arbitre@3.2.1 --profile correctness                   # GitHub' },
   },
   {
-    manager: 'actionlint',
-    fixture: 'actionlint-local-run.md',
+    manager: 'arbitre',
+    fixture: 'arbitre-local-run.md',
     packageFile: 'CONTRIBUTING.md',
-    why: 'the inline-backtick string is rewritten inside its backticks, and the stale 1.7.12 beside it is left alone',
-    expect: [ACTIONLINT('1.17.1'), ACTIONLINT('1.17.1'), ACTIONLINT('1.17.1')],
-    replace: { depIndex: 2, newValue: '1.17.2', from: '`npx @kjanat/actionlint@1.17.1` (not brew\'s stale 1.7.12)', to: '`npx @kjanat/actionlint@1.17.2` (not brew\'s stale 1.7.12)' },
+    why: 'the inline-backtick string is rewritten inside its backticks, and the actionlint 1.7.12 beside it is left alone',
+    expect: [ARBITRE('3.2.0'), ARBITRE('3.2.0'), ARBITRE('3.2.0')],
+    replace: { depIndex: 2, newValue: '3.2.1', from: '`uvx arbitre@3.2.0 --profile correctness` (not brew\'s actionlint 1.7.12)', to: '`uvx arbitre@3.2.1 --profile correctness` (not brew\'s actionlint 1.7.12)' },
   },
   {
-    manager: 'actionlint',
-    fixture: 'actionlint-workflow-hint.yml',
+    manager: 'arbitre',
+    fixture: 'arbitre-workflow-hint.yml',
     why: 'a hint inside a single-quoted ${{ }} literal extracts once; the `uses:` line beside it stays the github-actions manager\'s',
-    expect: [ACTIONLINT('1.17.1')],
-    replace: { depIndex: 0, newValue: '1.17.2', from: "Test locally: `npx @kjanat/actionlint@1.17.1`' || '' }}", to: "Test locally: `npx @kjanat/actionlint@1.17.2`' || '' }}" },
+    expect: [ARBITRE('3.2.0')],
+    replace: { depIndex: 0, newValue: '3.2.1', from: "Test locally: `uvx arbitre@3.2.0 --profile correctness`' || '' }}", to: "Test locally: `uvx arbitre@3.2.1 --profile correctness`' || '' }}" },
   },
   {
     manager: 'uvPython',
@@ -294,7 +294,7 @@ const fail = (name, msg) => failures.push(`${name}\n    ${msg.replace(/\n/g, '\n
 // packageFile is synthetic: the fixtures live outside .github/workflows so that
 // GitHub does not try to run them and this repo's own Renovate does not extract
 // them. managerFilePatterns is therefore asserted separately, below.
-// A case may name its own (e.g. a markdown file for the actionlint manager).
+// A case may name its own (e.g. a markdown file for the arbitre manager).
 const PACKAGE_FILE = '.github/workflows/ci.yml';
 
 for (const c of cases) {
@@ -372,7 +372,7 @@ for (const c of cases) {
 // managerFilePatterns — the one thing the synthetic packageFile above bypasses.
 // Per-manager additions on top of the shared workflow-only lists.
 const extraPaths = {
-  actionlint: {
+  arbitre: {
     // Every file the fleet's local-run strings live in (2026-12-04).
     shouldMatch: ['CLAUDE.md', 'CONTRIBUTING.md', 'README.md', 'claude-terminal/README.md', '.github/LINTING.md'],
     // Dated plan/spec docs are history and must never be rewritten; the

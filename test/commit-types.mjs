@@ -221,16 +221,16 @@ const consumers = [
       { why: 'annotated workflow literal (custom.regex trivy)', u: { manager: 'regex', depName: 'aquasecurity/trivy', datasource: 'github-releases', packageFile: WF, updateType: 'patch' }, group: CI_GROUP, type: 'ci' },
       { why: 'docker.json family group stays ci-only', u: action('pnpm/setup', 'minor'), group: 'github-actions-setup', type: 'ci' },
 
-      // actionlint: the Action and its `@kjanat/actionlint@X.Y.Z` local-run
+      // arbitre: the Action and its `uvx arbitre@X.Y.Z` local-run
       // strings (default.json's third customManager) on ONE branch, typed ci:.
       // Non-majors ride the CI bundle via automerge.json's twin; without it the
       // markdown string lands on the deps: bundle and retypes it ci:.
-      { why: 'actionlint Action minor', u: action('kjanat/actionlint', 'minor'), group: CI_GROUP, type: 'ci' },
-      { why: 'actionlint local-run string in CLAUDE.md (markdown, outside the path rule) joins the Action', u: { manager: 'regex', depName: '@kjanat/actionlint', datasource: 'npm', packageFile: 'CLAUDE.md', updateType: 'minor' }, group: CI_GROUP, type: 'ci' },
-      { why: 'actionlint local-run string in a nested README joins the Action', u: { manager: 'regex', depName: '@kjanat/actionlint', datasource: 'npm', packageFile: 'claude-terminal/README.md', updateType: 'patch' }, group: CI_GROUP, type: 'ci' },
-      { why: 'actionlint hint echoed by a workflow step joins the Action', u: { manager: 'regex', depName: '@kjanat/actionlint', datasource: 'npm', packageFile: '.github/workflows/lint.yml', updateType: 'patch' }, group: CI_GROUP, type: 'ci' },
-      { why: 'actionlint Action MAJOR rides the actionlint group', u: action('kjanat/actionlint', 'major'), group: 'actionlint', type: 'ci' },
-      { why: 'actionlint markdown string MAJOR rides the same group', u: { manager: 'regex', depName: '@kjanat/actionlint', datasource: 'npm', packageFile: 'CONTRIBUTING.md', updateType: 'major' }, group: 'actionlint', type: 'ci' },
+      { why: 'arbitre Action minor', u: action('jdx/arbitre', 'minor'), group: CI_GROUP, type: 'ci' },
+      { why: 'arbitre local-run string in CLAUDE.md (markdown, outside the path rule) joins the Action', u: { manager: 'regex', depName: 'arbitre', datasource: 'pypi', packageFile: 'CLAUDE.md', updateType: 'minor' }, group: CI_GROUP, type: 'ci' },
+      { why: 'arbitre local-run string in a nested README joins the Action', u: { manager: 'regex', depName: 'arbitre', datasource: 'pypi', packageFile: 'claude-terminal/README.md', updateType: 'patch' }, group: CI_GROUP, type: 'ci' },
+      { why: 'arbitre hint echoed by a workflow step joins the Action', u: { manager: 'regex', depName: 'arbitre', datasource: 'pypi', packageFile: '.github/workflows/lint.yml', updateType: 'patch' }, group: CI_GROUP, type: 'ci' },
+      { why: 'arbitre Action MAJOR rides the arbitre group', u: action('jdx/arbitre', 'major'), group: 'arbitre', type: 'ci' },
+      { why: 'arbitre markdown string MAJOR rides the same group', u: { manager: 'regex', depName: 'arbitre', datasource: 'pypi', packageFile: 'CONTRIBUTING.md', updateType: 'major' }, group: 'arbitre', type: 'ci' },
 
       // The path rule must not reach outside .github/workflows.
       { why: 'custom.regex OUTSIDE workflows stays deps', u: { manager: 'regex', depName: 'some-tool', datasource: 'github-releases', packageFile: 'Dockerfile', updateType: 'patch' }, group: BUNDLE, type: 'deps' },
