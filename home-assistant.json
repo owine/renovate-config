@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Home Assistant add-on repos. HA base image (ghcr.io/home-assistant/base) is pinned to a versioned tag + digest; minor base bumps are gated to manual review because the tag is the Alpine release line, so a bump means hand-editing the `branch=vX.Y` in the consumer's apk `registryUrls` (the one place that line is written, since alpine.json's rules are release-line agnostic). The home-assistant/builder action uses CalVer (YYYY.MM.PATCH). Extend AFTER automerge.json and docker.json (and alpine.json if used).",
+  "description": "Home Assistant add-on repos. HA base image (ghcr.io/home-assistant/base) is pinned to a versioned tag + digest; minor base bumps are gated to manual review because the tag is the Alpine release line, so a bump means hand-editing the `branch=vX.Y` in the consumer's apk `registryUrls` (the one place that line is written, since alpine.json's rules are release-line agnostic). The Debian base image (ghcr.io/home-assistant/base-debian) stays on its Debian release and moves by date. The home-assistant/builder action uses CalVer (YYYY.MM.PATCH). Extend AFTER automerge.json and docker.json (and alpine.json if used).",
   "packageRules": [
     {
       "description": "Home Assistant base image — pin to a versioned tag with digest; Renovate keeps the digest updated. The tag is the Alpine release line (e.g. 3.24).",
@@ -17,6 +17,13 @@
       "groupName": "home assistant base image",
       "automerge": false,
       "addLabels": ["needs-review"]
+    },
+    {
+      "description": "Home Assistant's Debian base image. Its tags are <Debian release>-YYYY.MM.PATCH. `compatibility` keeps a consumer on its Debian release, because a new one changes the packages an app installs: move to it by hand, by editing the tag. A new year counts as a major update and waits for review.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/home-assistant/base-debian"],
+      "pinDigests": true,
+      "versioning": "regex:^(?<compatibility>[a-z]+)-(?<major>\\d{4})\\.(?<minor>\\d{2})\\.(?<patch>\\d+)$"
     },
     {
       "description": "home-assistant/builder uses CalVer (YYYY.MM.PATCH); the default github-actions versioning can't parse it",
