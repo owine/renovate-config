@@ -13,10 +13,10 @@
 // missing (`v1.10.2` -> `untagged-…`), and release-drafter, finding no draft
 // with its prefix, opens a new one on every run (v1 did this on nut-cgi).
 //
-// The bodies below are shaped like release-drafter v7.10.0's render of the
-// shared release-drafter.yml: `## <category title>` headings, `- ` lines, a
+// The bodies below are shaped like release-drafter's render of the
+// shared release-drafter-v8.yml: `## <category title>` headings, `- ` lines, a
 // `<details>` block past `collapse-after`, the compare line, then the footer.
-// The last section reads the category titles out of release-drafter.yml, so
+// The last section reads the category titles out of release-drafter-v8.yml, so
 // a renamed or added category fails here until the script knows it.
 //
 // Plain node, no dependencies:  node test/release-summary.mjs
@@ -212,14 +212,14 @@ console.log('\n[only drafts are written]');
 }
 
 // ---------------------------------------------------------------------------
-// The script knows every section release-drafter.yml can render
+// The script knows every section release-drafter-v8.yml can render
 //
 // Reads the titles with a regex rather than a YAML parser to stay
 // dependency-free; test/release-drafter.mjs owns the parsed view.
 // ---------------------------------------------------------------------------
-console.log('\n[release-drafter.yml]');
+console.log('\n[release-drafter-v8.yml]');
 {
-  const yml = readFileSync(join(ROOT, 'release-drafter.yml'), 'utf8');
+  const yml = readFileSync(join(ROOT, 'release-drafter-v8.yml'), 'utf8');
   // The script stops counting at this line, and both HA `promote` seds delete
   // it; a reworded compare line would silently break all three.
   const STOP = "line.startsWith('**Full changelog:**')";

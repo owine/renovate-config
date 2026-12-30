@@ -156,23 +156,16 @@ member carries the soak: `.nvmrc` and `engines` do, the Dockerfile `node`
 image is exempt, and a compose `node` image or a look-alike keeps it.
 
 `test/release-drafter.mjs` closes the loop on the consumer side: it checks that
-the shared `release-drafter.yml` shows every commit type the presets release
+the shared `release-drafter-v8.yml` shows every commit type the presets release
 on and pre-excludes the hidden ones, and that a preset assigning a new type
 fails until someone decides where it goes (see Releases: release-drafter
 below). It also checks the `group-changes` rules against one real title per
 Renovate shape (versioned, `dependency`-prefixed, apk, docker digest, group
 branch), and that a `[security]` fix never groups. It parses the YAML with the
 Renovate dist's own parser, and mirrors release-drafter's category matching
-and grouping rather than installing release-drafter.
-
-`test/release-drafter-v8.mjs` keeps `release-drafter-v8.yml` in step with
-`release-drafter.yml` while consumers move to v8 (see Releases:
-release-drafter, Moving a repo to v8 below). It parses both files with the
-Renovate dist's parser and checks that every key except the entry templates
-is identical, so the release-drafter tests above cover the v8 file too. It
-also checks that the v8 `pr-template` is v7's `change-template` with each
-variable renamed, and it mirrors v8's own template check, which exits 1 on
-a removed variable.
+and grouping rather than installing release-drafter. It also mirrors v8's own
+template check, which fails the run on a variable v8 removed (`$TITLE`,
+`$NUMBERS`).
 
 `test/release-summary.mjs` is plain node with no dependencies. It runs
 `scripts/release-summary.js` the way `actions/github-script` does, against a
@@ -240,9 +233,9 @@ CI plumbing is hidden because it isn't observable to anyone consuming the publis
 
 ## Releases: release-drafter
 
-The fleet releases with [release-drafter](https://github.com/release-drafter/release-drafter) v7, moving to v8 one repo at a time (see [Moving a repo to v8](#moving-a-repo-to-v8)). It replaced release-please in the six repos that ran it, to drop the release-PR noise. There is no release PR: every push to `main` refreshes one **draft** GitHub Release, and a human publishes it when they want to release.
+The fleet releases with [release-drafter](https://github.com/release-drafter/release-drafter) v8. It replaced release-please in the six repos that ran it, to drop the release-PR noise. There is no release PR: every push to `main` refreshes one **draft** GitHub Release, and a human publishes it when they want to release.
 
-[`release-drafter.yml`](release-drafter.yml) at this repo's root is the shared base config, so its eleven consumers can't drift. Repos already on v8 read [`release-drafter-v8.yml`](release-drafter-v8.yml), which differs only in the entry templates. Every consumer's publish workflow runs on `release: published`, which fires when a human publishes the draft. What that run does depends on the repo's release shape. Each shape links one canonical workflow; the details live there, not here.
+[`release-drafter-v8.yml`](release-drafter-v8.yml) at this repo's root is the shared base config, so its eleven consumers can't drift. Every consumer's publish workflow runs on `release: published`, which fires when a human publishes the draft. What that run does depends on the repo's release shape. Each shape links one canonical workflow; the details live there, not here.
 
 - **npm libraries**: [unifi-protect-mcp `release.yml`](https://github.com/owine/unifi-protect-mcp/blob/main/.github/workflows/release.yml). Also unifi-network-mcp. The committed `package.json` reads `0.0.0-development`; the build stamps the tag's version into it, then publishes to npm with provenance.
 - **Home Assistant add-ons**: [claude-terminal-home-assistant `publish.yml`](https://github.com/owine/claude-terminal-home-assistant/blob/main/.github/workflows/publish.yml). Also ha-hetrixtools-agent and ha-t3rminal. Once the multi-arch image exists, the promote job commits the `config.yaml` version bump and the release body (prepended to `CHANGELOG.md`) to `main` in one signed `createCommitOnBranch` commit. Supervisor reads both from `main`, so HA never offers a version before its image or without its changelog.
@@ -308,7 +301,7 @@ The HA add-ons' `promote` job turns this body into `CHANGELOG.md`: it links ever
 
 ```yaml
       - id: draft
-        uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
+        uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
         with:
           commitish: main
       # Prepends the entry counts to the draft. A dry run leaves no id, so it
@@ -330,7 +323,7 @@ The `script:` is a verbatim copy of [`scripts/release-summary.js`](scripts/relea
 **Footer.** Each consumer sets `footer:` in its `.github/release-drafter.yml`: a "use this release" snippet for its own shape. The base sets no footer, so this overrides nothing shared. release-drafter appends it directly after the template, so the block starts with an empty line (truly empty, with no spaces past the block's indentation, or the YAML won't parse), then a `### Use this release` heading:
 
 ````yaml
-_extends: owine/renovate-config:/release-drafter.yml
+_extends: owine/renovate-config:/release-drafter-v8.yml
 footer: |
 
   ### Use this release
@@ -344,26 +337,23 @@ footer: |
 - **npm MCPs**: a `json` MCP client config with `"args": ["-y", "@owine/<pkg>@$RESOLVED_VERSION"]` and only the required env (`*_HOST`, `*_API_KEY`), then one line linking the README for optional settings.
 - **HA add-ons**: no footer. Home Assistant offers its own update.
 
-### Moving a repo to v8
+### Checking a draft, and the next major
 
-release-drafter v8 (released 2026-12-16) renamed the per-entry template variables, and it **fails the run** when `change-template` still uses an old one (`'change-template' uses variables removed from change-entry templates: $TITLE, $NUMBERS`), so no draft is written. v7 knows none of the new names. The fleet therefore carries two shared files while repos move one at a time: `release-drafter.yml` for v7 pins, `release-drafter-v8.yml` for v8 pins. They differ only in the entry templates (`change-template: '- $TITLE ($NUMBERS)'` becomes `pr-template: '- $CHANGE_TITLE ($PR_NUMBERS)'`). `test/release-drafter-v8.mjs` fails CI if anything else drifts, so make every other edit in both files.
-
-Proof, before the v8 file was added: v7 reading `release-drafter.yml` and v8 reading `release-drafter-v8.yml` rendered byte-identical drafts (body, tag, name, version) for all ten consumers' current drafts, and for past-release replays covering every section, scoped titles, grouped and collapsed dependency lines, and all three tag shapes. The action's inputs and outputs didn't change, so the summary step and the HA `promote` jobs need nothing. v8's new options were checked and none were adopted: `include-commits` would only add the HA add-ons' `chore:` promote commits (pre-excluded anyway) in a new reference format the `promote` jobs don't parse; `change-title-escapes` fixes no real problem, because GitHub doesn't treat `@scope/pkg` in a release as a mention (every fleet release reports `mentions_count: 0`); and v8 adds no count variable that could replace the summary step.
-
-Per repo, when Renovate's `ci: update release-drafter/release-drafter action to v8` PR opens (a major, so it soaks 7 days and waits for review):
-
-1. Push one commit to the PR branch that changes `.github/release-drafter.yml`'s first line to `_extends: owine/renovate-config:/release-drafter-v8.yml`. Leave every other key alone. Never merge the PR without this commit.
-2. After it merges, run release-drafter twice in a row (CLAUDE.md, Verifying). The run log must name `release-drafter-v8.yml` as the fetched config, `gh release list` must show exactly one draft with the repo's tag prefix, and the body must match the draft from before the merge, apart from entries merged since.
-
-To check a draft without a workflow run, use the CLI each version ships on npm (`npm i release-drafter@<version>` in a scratch directory; v8 needs Node 24.16+). It writes nothing with `--dry-run`:
+To check a draft without a workflow run, use the CLI release-drafter ships on npm (`npm i release-drafter@<version>` in a scratch directory; it needs Node 24.16+). It writes nothing with `--dry-run`:
 
 ```sh
 GITHUB_TOKEN=$(gh auth token) npx release-drafter owine/<repo> --config release-drafter.yml --dry-run --json
 ```
 
-`--config release-drafter.yml` reads the consumer's own file, `_extends` included. `--config file:<path>` reads a local file instead (an `_extends: file:<path>` in it resolves relative to that file, which is how to test an unmerged shared config). `--from <prev-tag> --to refs/tags/<tag>` replays a past release, but only for tags the repo cut with release-drafter: v7 reads the config at the target ref.
+`--config release-drafter.yml` reads the consumer's own file, `_extends` included. `--config file:<path>` reads a local file instead (an `_extends: file:<path>` in it resolves relative to that file, which is how to test an unmerged shared config). `--from <prev-tag> --to refs/tags/<tag>` replays a past release, but only for tags the repo cut with release-drafter. A tag from before the repo's move to v8 names a shared file that no longer exists, so replay those with `--config file:<path>`.
 
-Until the first consumer has been verified on v8, onboard new repos on v7 with the snippets below; they move with the fleet. When the last consumer has moved, delete `release-drafter.yml` and `test/release-drafter-v8.mjs`, point `test/release-drafter.mjs`, `test/release-summary.mjs` and `test/alpine-line.mjs` at `release-drafter-v8.yml`, and switch the Onboarding snippets to v8. The `-v8` name stays: consumers aren't edited a second time, and a future breaking major gets its own file the same way.
+**The shared file's name carries the major on purpose.** v8 renamed the per-entry template variables and fails the run on an old one, while v7 knew none of the new names. No single file worked for both, so the fleet carried two until every pin had moved (December 2026), and the v7 file is gone. If a later major breaks the config the same way:
+
+1. Add `release-drafter-v<N>.yml` next to the current file, with a test that they differ only where they must. Compare drafts from both for every consumer with the CLI above.
+2. In each consumer, change the pin **and** the `_extends` line in one commit on Renovate's major PR, then run release-drafter twice in a row (CLAUDE.md, Verifying).
+3. Delete the old file once every consumer's last run names the new one.
+
+v8's new options were checked and none adopted: `include-commits` would only add the HA add-ons' `chore:` promote commits (pre-excluded anyway) in a reference format the `promote` jobs don't parse; `change-title-escapes` fixes no real problem, because GitHub doesn't treat `@scope/pkg` in a release as a mention; and v8 has no count variable that could replace the summary step.
 
 ### Onboarding a repo
 
@@ -382,13 +372,13 @@ gh release create v1.0.0 --target main --notes "First versioned release."
 a. Add `.github/release-drafter.yml`:
 
    ```yaml
-   _extends: owine/renovate-config:/release-drafter.yml
+   _extends: owine/renovate-config:/release-drafter-v8.yml
    ```
 
    The base assumes tags are `vX.Y.Z`. Check the repo's existing tags (`gh release list`). If they're shaped differently, override **all three** tag settings. `tag-prefix` decides which existing releases count as "the last release", so a wrong prefix makes the draft start from scratch. For bare `X.Y.Z` tags:
 
    ```yaml
-   _extends: owine/renovate-config:/release-drafter.yml
+   _extends: owine/renovate-config:/release-drafter-v8.yml
    tag-prefix: ''
    tag-template: '$RESOLVED_VERSION'
    name-template: '$RESOLVED_VERSION'
@@ -421,7 +411,7 @@ b. Add `.github/workflows/release-drafter.yml`:
          pull-requests: read
        steps:
          - id: draft
-           uses: release-drafter/release-drafter@d1a19e60e81a7e650d00a7de9277f87e439117ea # v7.11.0
+           uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0
            with:
              commitish: main
          # …then the summary step (see Summary line above)
@@ -1073,7 +1063,7 @@ mismatched version comment on a tag pin is a real finding.
      stage).
   4. **Keep the `deps` type** if you retitle before squashing (a scope is
      fine: `deps(image): …`). `build:` and `chore:` are pre-excluded by
-     `release-drafter.yml`, so the crossing would drop out of the release
+     `release-drafter-v8.yml`, so the crossing would drop out of the release
      notes and bump nothing. Renovate's own title, `deps: update alpine line
      to vX.Y`, needs no edit.
 

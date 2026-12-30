@@ -428,10 +428,10 @@ for (const t of [
       const v = getVersioning(m.versioning);
       return { ...getDefaults(), ...m, semanticCommits: 'enabled', semanticCommitScope: def.semanticCommitScope, newValue: m.newVersion, newMajor: v.getMajor(m.newVersion), newMinor: v.getMinor(m.newVersion) };
     });
-  // release-drafter.yml's first group-changes rule: `deps: update <group> to <to>`.
-  const rule = parseSingleYaml(readFileSync(join(HERE, '..', 'release-drafter.yml'), 'utf8'))?.['group-changes']?.[0]?.pattern ?? '';
+  // release-drafter-v8.yml's first group-changes rule: `deps: update <group> to <to>`.
+  const rule = parseSingleYaml(readFileSync(join(HERE, '..', 'release-drafter-v8.yml'), 'utf8'))?.['group-changes']?.[0]?.pattern ?? '';
   const drafterVersioned = new RegExp(rule.replace(/^\/|\/$/g, ''));
-  if (!drafterVersioned.source.includes('(?<to>')) bindFail(`release-drafter.yml group-changes[0] has no (?<to>) group (got ${JSON.stringify(rule)}); the title checks cannot bind.`);
+  if (!drafterVersioned.source.includes('(?<to>')) bindFail(`release-drafter-v8.yml group-changes[0] has no (?<to>) group (got ${JSON.stringify(rule)}); the title checks cannot bind.`);
   const all = await branchMembers({ alpine: 10, node: 10, postgres: 10 });
   const [base, node, pg] = all ?? [];
   // The same crossing aimed one line further, so a title hard-coded to the

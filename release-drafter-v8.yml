@@ -1,18 +1,11 @@
 # Shared release-drafter v8 base config for owine/* repos.
 #
-# Consumers whose workflow pins release-drafter v8 load it from
-# .github/release-drafter.yml with
+# Consumers load it from .github/release-drafter.yml with
 #   _extends: owine/renovate-config:/release-drafter-v8.yml
 #
-# WHY A SECOND FILE: v8 renamed the per-entry template variables and fails the
-# run (exit 1, no draft) when change-template, pr-template or commit-template
-# still uses an old one ($TITLE, $NUMBERS, ...). v7 knows none of the new
-# names, so no single file works for both, and each consumer pins its own
-# action version. A consumer moves by changing its pin AND this `_extends`
-# line in one commit. While any consumer is still on v7, release-drafter.yml
-# stays; test/release-drafter-v8.mjs keeps the two files identical apart from
-# the two template keys, so every other test of release-drafter.yml covers
-# this file too.
+# The file name carries the major because a breaking major can need its own
+# file while consumers move one pin at a time: v8 renamed the per-entry
+# template variables and fails the run on an old one ($TITLE, $NUMBERS, ...).
 #
 # and override only `footer` (their install snippet; the base sets none) and,
 # when their tags aren't `vX.Y.Z`, tag-prefix / tag-template / name-template.
@@ -38,8 +31,7 @@ tag-template: 'v$RESOLVED_VERSION'
 # starts from no previous release.
 tag-prefix: 'v'
 # pr-template renders every pull request entry. $PR_NUMBERS is `#123` for a
-# single change and `#123, #130` for a group (oldest first), exactly what v7's
-# $NUMBERS gave. change-template is only the fallback for non-PR entries
+# single change and `#123, #130` for a group (oldest first). change-template is only the fallback for non-PR entries
 # (individual commits; `include-commits` defaults to false and the fleet
 # leaves it off). It keeps the `- ` shape so the summary step would still
 # count such a line.
